@@ -1,9 +1,0 @@
-MAT101 — Differential & Integral Calculus
-=========================================
-
-Quick Formula Sheet (Sample)
-- d/dx (x^n) = n * x^(n-1)
-- d/dx (sin x) = cos x
-- d/dx (cos x) = -sin x
-- d/dx (e^x) = e^x
-- d/dx (ln x) = 1/x

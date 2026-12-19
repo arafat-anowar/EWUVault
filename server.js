@@ -236,8 +236,11 @@ function deleteDiskFile(storedName) {
 
 function serveStatic(req, res, pathname) {
   const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
-  const full = path.resolve(WEB_DIR, rel);
-  if (!full.startsWith(WEB_DIR + path.sep) && full !== path.join(WEB_DIR, 'index.html')) {
+  const full = path.resolve(ROOT_DIR, rel);
+  const allowedWeb = full.startsWith(WEB_DIR + path.sep);
+  const allowedData = full.startsWith(UPLOADS_DIR + path.sep) || full === VAULT_FILE;
+  const allowedRootIndex = full === path.join(ROOT_DIR, 'index.html');
+  if (!allowedWeb && !allowedData && !allowedRootIndex) {
     return sendJson(res, 403, { error: 'Forbidden' });
   }
   if (!fs.existsSync(full) || fs.statSync(full).isDirectory()) {

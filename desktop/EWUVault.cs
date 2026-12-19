@@ -193,6 +193,7 @@ namespace EWUVaultApp
         public string VaultFile { get; private set; }
 
         public event Action VaultChanged;
+        public event Action<string> ChangeCommitted;
 
         public VaultStore(string rootDir)
         {
@@ -208,8 +209,15 @@ namespace EWUVaultApp
 
         private void RaiseChanged()
         {
+            RaiseChanged("Updated vault");
+        }
+
+        private void RaiseChanged(string summary)
+        {
             var handler = VaultChanged;
             if (handler != null) handler();
+            var cHandler = ChangeCommitted;
+            if (cHandler != null) cHandler(summary);
         }
 
         public void EnsureStorage()
@@ -847,9 +855,19 @@ namespace EWUVaultApp
         private void ServeStatic(Stream ns, string urlPath)
         {
             string rel = urlPath == "/" ? "index.html" : urlPath.TrimStart('/');
-            string full = System.IO.Path.GetFullPath(System.IO.Path.Combine(_store.WebDir, rel.Replace('/', System.IO.Path.DirectorySeparatorChar)));
+            string full = System.IO.Path.GetFullPath(System.IO.Path.Combine(_store.RootDir, rel.Replace('/', System.IO.Path.DirectorySeparatorChar)));
+            string rootFull = System.IO.Path.GetFullPath(_store.RootDir);
             string webRoot = System.IO.Path.GetFullPath(_store.WebDir);
-            if (!full.StartsWith(webRoot, StringComparison.OrdinalIgnoreCase) || !File.Exists(full))
+            string uploadsRoot = System.IO.Path.GetFullPath(_store.UploadsDir);
+            string vaultJson = System.IO.Path.GetFullPath(_store.VaultFile);
+            string rootIndex = System.IO.Path.GetFullPath(System.IO.Path.Combine(rootFull, "index.html"));
+
+            bool allowed = full.StartsWith(webRoot, StringComparison.OrdinalIgnoreCase)
+                || full.StartsWith(uploadsRoot, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(full, vaultJson, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(full, rootIndex, StringComparison.OrdinalIgnoreCase);
+
+            if (!allowed || !File.Exists(full))
             {
                 SendJson(ns, 404, new { error = "Not found" });
                 return;
@@ -934,6 +952,194 @@ namespace EWUVaultApp
             }
 
             SendJson(ns, 404, new { error = "API route not found" });
+        }
+    }
+
+    // =====================================================================
+    // Automatic GitHub Sync Manager (pushes data/ changes silently on edit)
+    // =====================================================================
+    public class GitSyncManager
+    {
+        public const string LiveSiteUrl = "https://arafat-anowar.github.io/EWUVault/";
+
+        private readonly VaultStore _store;
+        private readonly object _lock = new object();
+        private readonly string _settingsFile;
+        private bool _pushInProgress;
+        private bool _pushQueued;
+        private string _pendingReason = "Updated vault";
+        private Timer _debounceTimer;
+
+        public bool AutoPushEnabled { get; set; }
+        public string StatusText { get; private set; }
+        public string LastError { get; private set; }
+        public bool IsError { get; private set; }
+
+        public event Action StatusChanged;
+
+        public GitSyncManager(VaultStore store)
+        {
+            _store = store;
+            _settingsFile = System.IO.Path.Combine(_store.DataDir, "desktop-autopush.txt");
+            AutoPushEnabled = true;
+            try
+            {
+                if (File.Exists(_settingsFile) && File.ReadAllText(_settingsFile).Trim() == "0")
+                    AutoPushEnabled = false;
+            }
+            catch { }
+            StatusText = AutoPushEnabled ? "GitHub auto-push ready" : "Auto-push paused";
+            _store.ChangeCommitted += OnVaultChanged;
+        }
+
+        public void SetAutoPush(bool enabled)
+        {
+            AutoPushEnabled = enabled;
+            try
+            {
+                if (!Directory.Exists(_store.DataDir)) Directory.CreateDirectory(_store.DataDir);
+                File.WriteAllText(_settingsFile, enabled ? "1" : "0");
+            }
+            catch { }
+            SetStatus(enabled ? "GitHub auto-push ready" : "Auto-push paused", false, null);
+        }
+
+        private void OnVaultChanged(string reason)
+        {
+            if (!AutoPushEnabled)
+            {
+                SetStatus("Changes saved locally (auto-push off)", false, null);
+                return;
+            }
+            SchedulePush(reason);
+        }
+
+        public void SchedulePush(string reason)
+        {
+            lock (_lock)
+            {
+                _pendingReason = string.IsNullOrWhiteSpace(reason) ? "Updated vault" : reason;
+                if (_debounceTimer != null) _debounceTimer.Dispose();
+                _debounceTimer = new Timer(_ => StartPush(_pendingReason), null, 1200, Timeout.Infinite);
+            }
+            SetStatus("Queued push to GitHub...", false, null);
+        }
+
+        public void PushNow(string reason)
+        {
+            StartPush(string.IsNullOrWhiteSpace(reason) ? "Manual sync" : reason);
+        }
+
+        private void StartPush(string reason)
+        {
+            lock (_lock)
+            {
+                if (_pushInProgress)
+                {
+                    _pushQueued = true;
+                    _pendingReason = reason;
+                    return;
+                }
+                _pushInProgress = true;
+                _pushQueued = false;
+            }
+
+            ThreadPool.QueueUserWorkItem(_ => RunGitSync(reason));
+        }
+
+        private void RunGitSync(string reason)
+        {
+            try
+            {
+                if (!Directory.Exists(System.IO.Path.Combine(_store.RootDir, ".git")))
+                {
+                    SetStatus("Git repo not initialized", true, "Run git init / connect remote first.");
+                    return;
+                }
+
+                SetStatus("Pushing to GitHub...", false, null);
+
+                string errOut;
+                int addCode = RunGit("add -A data", out errOut);
+                if (addCode != 0)
+                {
+                    SetStatus("Git add failed", true, errOut);
+                    return;
+                }
+
+                string diffOut;
+                int diffCode = RunGit("diff --cached --quiet", out diffOut);
+                if (diffCode != 0)
+                {
+                    string safeMsg = reason.Replace("\"", "'").Replace("\r", " ").Replace("\n", " ");
+                    string commitOut;
+                    int commitCode = RunGit("commit -m \"Vault sync: " + safeMsg + "\"", out commitOut);
+                    if (commitCode != 0)
+                    {
+                        SetStatus("Git commit failed", true, commitOut);
+                        return;
+                    }
+                }
+
+                string pushOut;
+                int pushCode = RunGit("push origin main", out pushOut);
+                if (pushCode != 0)
+                {
+                    SetStatus("Push failed — click Push Now", true, pushOut);
+                    return;
+                }
+
+                SetStatus("Synced to GitHub · " + DateTime.Now.ToString("h:mm tt"), false, null);
+            }
+            catch (Exception ex)
+            {
+                SetStatus("Sync error — click Push Now", true, ex.Message);
+            }
+            finally
+            {
+                bool runAgain = false;
+                string nextReason = "Updated vault";
+                lock (_lock)
+                {
+                    _pushInProgress = false;
+                    if (_pushQueued)
+                    {
+                        _pushQueued = false;
+                        runAgain = true;
+                        nextReason = _pendingReason;
+                    }
+                }
+                if (runAgain) StartPush(nextReason);
+            }
+        }
+
+        private int RunGit(string args, out string combinedOutput)
+        {
+            var psi = new ProcessStartInfo("git", args)
+            {
+                WorkingDirectory = _store.RootDir,
+                CreateNoWindow = true,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            using (var p = Process.Start(psi))
+            {
+                string stdout = p.StandardOutput.ReadToEnd();
+                string stderr = p.StandardError.ReadToEnd();
+                p.WaitForExit();
+                combinedOutput = (stdout + "\n" + stderr).Trim();
+                return p.ExitCode;
+            }
+        }
+
+        private void SetStatus(string text, bool isError, string errDetail)
+        {
+            StatusText = text;
+            IsError = isError;
+            LastError = errDetail;
+            var handler = StatusChanged;
+            if (handler != null) handler();
         }
     }
 
@@ -1024,6 +1230,7 @@ namespace EWUVaultApp
     {
         private readonly VaultStore _store;
         private readonly VaultHttpServer _server;
+        private readonly GitSyncManager _gitSync;
         private bool _isDark = false;
         private ThemePalette _pal;
         private string _searchQuery = "";
@@ -1041,13 +1248,16 @@ namespace EWUVaultApp
         private ComboBox _catFilterCombo;
         private TextBox _searchBox;
         private TextBlock _statusLabel;
+        private Ellipse _statusDot;
+        private TextBlock _gitStatusBox;
         private bool _suppressFilterEvents = false;
         private string _themeFile;
 
-        public MainWindow(VaultStore store, VaultHttpServer server)
+        public MainWindow(VaultStore store, VaultHttpServer server, GitSyncManager gitSync)
         {
             _store = store;
             _server = server;
+            _gitSync = gitSync;
             _themeFile = System.IO.Path.Combine(_store.DataDir, "desktop-theme.txt");
             try
             {
@@ -1098,6 +1308,11 @@ namespace EWUVaultApp
                 Dispatcher.BeginInvoke(new Action(() => RefreshData()));
             };
 
+            _gitSync.StatusChanged += () =>
+            {
+                Dispatcher.BeginInvoke(new Action(() => UpdateGitStatusUI()));
+            };
+
             // Expand first course initially
             var initVault = _store.Load();
             var sortedSems = GetSortedSemesters(initVault);
@@ -1109,6 +1324,24 @@ namespace EWUVaultApp
 
             RebuildShell();
             RefreshData();
+        }
+
+        private void UpdateGitStatusUI()
+        {
+            if (_statusLabel != null)
+            {
+                _statusLabel.Text = _gitSync.StatusText;
+                _statusLabel.ToolTip = _gitSync.LastError;
+            }
+            if (_statusDot != null)
+            {
+                _statusDot.Fill = _gitSync.IsError ? _pal.Danger : _pal.AccentBlue;
+            }
+            if (_gitStatusBox != null)
+            {
+                _gitStatusBox.Text = _gitSync.StatusText + (_gitSync.IsError && !string.IsNullOrEmpty(_gitSync.LastError) ? "\n" + _gitSync.LastError : "");
+                _gitStatusBox.Foreground = _gitSync.IsError ? _pal.Danger : _pal.TextMuted;
+            }
         }
 
         private List<SemesterItem> GetSortedSemesters(VaultData v)
@@ -1201,8 +1434,9 @@ namespace EWUVaultApp
             // Right actions
             var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             var statusWrap = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
-            statusWrap.Children.Add(new Ellipse { Width = 7, Height = 7, Fill = _pal.AccentBlue, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center });
-            _statusLabel = new TextBlock { Text = _server.StatusMessage, FontSize = 12, Foreground = _pal.TextMuted, VerticalAlignment = VerticalAlignment.Center };
+            _statusDot = new Ellipse { Width = 7, Height = 7, Fill = _gitSync.IsError ? _pal.Danger : _pal.AccentBlue, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
+            statusWrap.Children.Add(_statusDot);
+            _statusLabel = new TextBlock { Text = _gitSync.StatusText, FontSize = 12, Foreground = _pal.TextMuted, VerticalAlignment = VerticalAlignment.Center };
             statusWrap.Children.Add(_statusLabel);
             actions.Children.Add(statusWrap);
 
@@ -1444,7 +1678,55 @@ namespace EWUVaultApp
             _sidebarSummaryText = new TextBlock { Text = "", FontSize = 11.5, Foreground = _pal.TextMuted, Margin = new Thickness(0, 8, 0, 14), TextWrapping = TextWrapping.Wrap };
             sideStack.Children.Add(_sidebarSummaryText);
 
-            var openWebBtn = MakeRoundedButton("Open Website in Browser ↗", _pal.AccentPrimary, _pal.AccentPrimaryText, null, () => OpenWebsiteInBrowser(), 12, 36);
+            // GitHub Auto-Push controls
+            var syncCard = new Border
+            {
+                Background = _pal.BgCardSubtle,
+                BorderBrush = _pal.Border,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(11, 9, 11, 9),
+                Margin = new Thickness(0, 0, 0, 10)
+            };
+            var syncSp = new StackPanel();
+            var autoChk = new CheckBox
+            {
+                Content = "Auto-push to GitHub on change",
+                IsChecked = _gitSync.AutoPushEnabled,
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = _pal.TextPrimary
+            };
+            autoChk.Checked += (s, e) => _gitSync.SetAutoPush(true);
+            autoChk.Unchecked += (s, e) => _gitSync.SetAutoPush(false);
+            syncSp.Children.Add(autoChk);
+            _gitStatusBox = new TextBlock
+            {
+                Text = _gitSync.StatusText,
+                FontSize = 11,
+                Foreground = _gitSync.IsError ? _pal.Danger : _pal.TextMuted,
+                Margin = new Thickness(20, 4, 0, 0),
+                TextWrapping = TextWrapping.Wrap
+            };
+            syncSp.Children.Add(_gitStatusBox);
+            syncCard.Child = syncSp;
+            sideStack.Children.Add(syncCard);
+
+            var liveGhBtn = MakeRoundedButton("Open Live GitHub Site ↗", _pal.AccentPrimary, _pal.AccentPrimaryText, null, () =>
+            {
+                Process.Start(new ProcessStartInfo(GitSyncManager.LiveSiteUrl) { UseShellExecute = true });
+            }, 12, 36);
+            liveGhBtn.Margin = new Thickness(0, 0, 0, 7);
+            sideStack.Children.Add(liveGhBtn);
+
+            var pushNowBtn = MakeRoundedButton("Push to GitHub Now", _pal.BgPillPeach, _pal.AccentPeachText, _pal.BorderPeach, () =>
+            {
+                _gitSync.PushNow("Manual sync from desktop app");
+            }, 12, 34);
+            pushNowBtn.Margin = new Thickness(0, 0, 0, 7);
+            sideStack.Children.Add(pushNowBtn);
+
+            var openWebBtn = MakeRoundedButton("Open Local Preview ↗", _pal.BgInput, _pal.TextPrimary, _pal.BorderStrong, () => OpenWebsiteInBrowser(), 12, 34);
             openWebBtn.Margin = new Thickness(0, 0, 0, 7);
             sideStack.Children.Add(openWebBtn);
 
@@ -2143,13 +2425,19 @@ namespace EWUVaultApp
                 bool pin = pinChk.IsChecked == true;
                 try
                 {
+                    bool hasLarge = false;
                     foreach (var p in files)
                     {
+                        if (new FileInfo(p).Length > 95L * 1024L * 1024L) hasLarge = true;
                         string t = files.Count == 1 ? titleTb.Text : "";
                         _store.AddFileFromPath(p, sid, cid, cat, t, notesTb.Text, pin);
                     }
                     _expandedCourses.Add(cid);
                     w.Close();
+                    if (hasLarge)
+                    {
+                        MessageBox.Show("One or more files exceed 95 MB. GitHub rejects single files over 100 MB, so auto-push may fail for those files.", "GitHub Size Notice", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    }
                 }
                 catch (Exception ex) { MessageBox.Show("Upload failed: " + ex.Message, "Error"); }
             }, 16, 34));
@@ -2247,6 +2535,7 @@ namespace EWUVaultApp
             var store = new VaultStore(exeDir);
             var server = new VaultHttpServer(store);
             server.Start();
+            var gitSync = new GitSyncManager(store);
 
             if (args != null && args.Any(a => a == "--server-only"))
             {
@@ -2256,7 +2545,7 @@ namespace EWUVaultApp
 
             var app = new Application();
             app.Exit += (s, e) => server.Stop();
-            var win = new MainWindow(store, server);
+            var win = new MainWindow(store, server, gitSync);
             app.Run(win);
         }
     }

@@ -116,12 +116,35 @@
     });
   }
 
+  const IS_LOCAL = ['127.0.0.1', 'localhost'].includes(window.location.hostname);
+
+  function getPreviewUrl(file) {
+    if (IS_LOCAL) return `/api/files/${encodeURIComponent(file.id)}/preview`;
+    return `./data/uploads/${encodeURIComponent(file.storedName)}`;
+  }
+
+  function getDownloadUrl(file) {
+    if (IS_LOCAL) return `/api/files/${encodeURIComponent(file.id)}/download`;
+    return `./data/uploads/${encodeURIComponent(file.storedName)}`;
+  }
+
   async function loadVault(silent = false) {
     try {
       const prevUpdated = state.vault.updatedAt;
-      const res = await fetch('/api/vault', { cache: 'no-store' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
+      let data = null;
+
+      if (IS_LOCAL) {
+        try {
+          const res = await fetch('/api/vault', { cache: 'no-store' });
+          if (res.ok) data = await res.json();
+        } catch (e) {}
+      }
+
+      if (!data) {
+        const res = await fetch(`./data/vault.json?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        data = await res.json();
+      }
 
       state.connected = true;
       state.vault = {
@@ -279,7 +302,7 @@
                     <button class="icon-btn" type="button" data-action="preview" data-id="${esc(f.id)}" title="Preview">
                       ${iconEye()}
                     </button>
-                    <a class="icon-btn" href="/api/files/${encodeURIComponent(f.id)}/download" download="${esc(f.originalName)}" title="Download">
+                    <a class="icon-btn" href="${getDownloadUrl(f)}" download="${esc(f.originalName)}" title="Download">
                       ${iconDownload()}
                     </a>
                   </div>
@@ -481,8 +504,8 @@
   async function openPreview(file) {
     const sem = state.vault.semesters.find((s) => s.id === file.semesterId);
     const crs = state.vault.courses.find((c) => c.id === file.courseId);
-    const previewUrl = `/api/files/${encodeURIComponent(file.id)}/preview`;
-    const downloadUrl = `/api/files/${encodeURIComponent(file.id)}/download`;
+    const previewUrl = getPreviewUrl(file);
+    const downloadUrl = getDownloadUrl(file);
     const ext = getExt(file.originalName);
 
     $('previewEyebrow').textContent = [sem ? semesterDisplay(sem) : '', crs ? crs.code : '', file.category].filter(Boolean).join(' · ');

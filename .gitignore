@@ -3,5 +3,8 @@
 *.log
 *.pdb
 data/desktop-theme.txt
+data/desktop-autopush.txt
+*.old.exe
+*.new.exe
 .DS_Store
 Thumbs.db
