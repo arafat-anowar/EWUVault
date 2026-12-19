@@ -228,6 +228,119 @@ button, input, select { font-family: inherit; font-size: inherit; }
 
 .btn-primary-nav:hover { background: var(--accent-primary-hover); }
 
+.nav-quick-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.btn-nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 35px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-weight: 600;
+  font-size: 12.5px;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.btn-nav-link:hover {
+  background: var(--bg-subtle);
+  border-color: var(--border-strong);
+  color: var(--accent-blue);
+}
+
+/* Quick Links Bento Row */
+.quick-links-bento {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.ql-card {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+  text-decoration: none;
+  color: inherit;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ql-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-hover);
+}
+
+.ql-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--bg-badge-blue);
+  color: var(--accent-blue);
+}
+
+.ql-card.tone-peach .ql-icon {
+  background: var(--bg-badge-peach);
+  color: var(--accent-peach-text);
+}
+
+.ql-card.tone-teal .ql-icon {
+  background: var(--bg-badge-teal);
+  color: var(--accent-teal);
+}
+
+.ql-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.ql-copy strong {
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.ql-copy span {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ql-arrow {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  transition: transform 0.15s ease, color 0.15s ease;
+}
+
+.ql-card:hover .ql-arrow {
+  color: var(--accent-blue);
+  transform: translate(2px, -2px);
+}
+
 /* ==========================================================================
    Hero Banner + Bento KPI Tiles
    ========================================================================== */
@@ -1169,11 +1282,13 @@ button, input, select { font-family: inherit; font-size: inherit; }
   .hero-inner { grid-template-columns: 1fr; }
   .hero-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .lower-bento-grid { grid-template-columns: 1fr; }
+  .quick-links-bento { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 680px) {
   .topbar-inner { padding: 10px 14px; }
   .status-pill { display: none; }
+  .btn-nav-link { display: none; }
   .hero-inner { padding: 24px 16px 26px; }
   .hero-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .workspace { padding: 14px 14px 40px; }

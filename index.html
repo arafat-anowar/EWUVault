@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="web/styles.css" />
+  <link rel="stylesheet" href="web/styles.css?v=20261219c" />
   <script>
     (function () {
       try {
@@ -47,10 +47,20 @@
           </svg>
         </button>
 
-        <a class="btn-primary-nav" href="https://www.ewubd.edu/" target="_blank" rel="noopener">
-          <span>EWU website</span>
-          <span aria-hidden="true">&#8599;</span>
-        </a>
+        <div class="nav-quick-links">
+          <a class="btn-nav-link" href="https://arafat-anowar.github.io/EWU-CGPA-CALCULATOR/" target="_blank" rel="noopener">
+            <span>CGPA Calc</span>
+            <span aria-hidden="true">&#8599;</span>
+          </a>
+          <a class="btn-nav-link" href="https://portal.ewubd.edu/" target="_blank" rel="noopener">
+            <span>Portal</span>
+            <span aria-hidden="true">&#8599;</span>
+          </a>
+          <a class="btn-primary-nav" href="https://www.ewubd.edu/" target="_blank" rel="noopener">
+            <span>EWU website</span>
+            <span aria-hidden="true">&#8599;</span>
+          </a>
+        </div>
       </div>
     </div>
   </header>
@@ -158,6 +168,58 @@
           <div class="compact-file-list" id="sideFileList"></div>
         </div>
       </section>
+
+      <!-- EWU Quick Links Bento Row -->
+      <section class="quick-links-bento" aria-label="EWU Quick Links">
+        <a class="ql-card tone-peach" href="https://arafat-anowar.github.io/EWU-CGPA-CALCULATOR/" target="_blank" rel="noopener">
+          <span class="ql-icon">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="2" width="16" height="20" rx="2" />
+              <line x1="8" y1="6" x2="16" y2="6" />
+              <line x1="8" y1="10" x2="10" y2="10" />
+              <line x1="14" y1="10" x2="16" y2="10" />
+              <line x1="8" y1="14" x2="10" y2="14" />
+              <line x1="14" y1="14" x2="16" y2="14" />
+              <line x1="8" y1="18" x2="16" y2="18" />
+            </svg>
+          </span>
+          <span class="ql-copy">
+            <strong>CGPA Calculator</strong>
+            <span>Calculate semester GPA &amp; CGPA</span>
+          </span>
+          <span class="ql-arrow">&#8599;</span>
+        </a>
+
+        <a class="ql-card tone-teal" href="https://portal.ewubd.edu/" target="_blank" rel="noopener">
+          <span class="ql-icon">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2L2 7l10 5 10-5-10-5z" />
+              <path d="M2 17l10 5 10-5" />
+              <path d="M2 12l10 5 10-5" />
+            </svg>
+          </span>
+          <span class="ql-copy">
+            <strong>EWU Portal</strong>
+            <span>Advising, grades &amp; student account</span>
+          </span>
+          <span class="ql-arrow">&#8599;</span>
+        </a>
+
+        <a class="ql-card tone-blue" href="https://www.ewubd.edu/" target="_blank" rel="noopener">
+          <span class="ql-icon">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10" />
+              <line x1="2" y1="12" x2="22" y2="12" />
+              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+            </svg>
+          </span>
+          <span class="ql-copy">
+            <strong>EWU Main Website</strong>
+            <span>Notices, calendar &amp; campus updates</span>
+          </span>
+          <span class="ql-arrow">&#8599;</span>
+        </a>
+      </section>
     </div>
   </main>
 
@@ -195,6 +257,6 @@
   <!-- Toast Stack -->
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
-  <script src="web/app.js"></script>
+  <script src="web/app.js?v=20261219c"></script>
 </body>
 </html>
