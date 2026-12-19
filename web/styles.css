@@ -213,17 +213,17 @@ button, input, select { font-family: inherit; font-size: inherit; }
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 35px;
+  height: 36px;
   padding: 0 15px;
   border-radius: 10px;
   border: none;
   background: var(--accent-primary);
   color: var(--accent-primary-text);
-  font-weight: 600;
+  font-weight: 700;
   font-size: 13px;
   text-decoration: none;
   white-space: nowrap;
-  transition: background-color 0.15s ease;
+  transition: background-color 0.15s ease, transform 0.12s ease;
 }
 
 .btn-primary-nav:hover { background: var(--accent-primary-hover); }
@@ -231,7 +231,7 @@ button, input, select { font-family: inherit; font-size: inherit; }
 .nav-quick-links {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
 }
 
 .btn-nav-link {
@@ -1285,10 +1285,10 @@ button, input, select { font-family: inherit; font-size: inherit; }
   .quick-links-bento { grid-template-columns: 1fr; }
 }
 
-@media (max-width: 680px) {
+@media (max-width: 820px) {
   .topbar-inner { padding: 10px 14px; }
   .status-pill { display: none; }
-  .btn-nav-link { display: none; }
+  .nav-quick-links { display: none; }
   .hero-inner { padding: 24px 16px 26px; }
   .hero-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .workspace { padding: 14px 14px 40px; }
