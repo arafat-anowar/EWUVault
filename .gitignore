@@ -1,0 +1,7 @@
+# Temp & local UI preferences
+*.tmp
+*.log
+*.pdb
+data/desktop-theme.txt
+.DS_Store
+Thumbs.db
