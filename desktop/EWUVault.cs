@@ -1236,17 +1236,15 @@ namespace EWUVaultApp
         private string _searchQuery = "";
         private string _catFilter = "ALL";
         private string _semFilter = "ALL";
+        private string _activeCourseId = null;
         private HashSet<string> _expandedCourses = new HashSet<string>();
 
         private Grid _rootGrid;
-        private StackPanel _semestersPanel;
-        private StackPanel _sidebarCatPanel;
-        private TextBlock _sidebarTotalSize;
-        private TextBlock _sidebarSummaryText;
-        private Border _storageBarFill;
-        private ComboBox _sidebarSemCombo;
-        private ComboBox _catFilterCombo;
+        private WrapPanel _semTabsPanel;
+        private UniformGrid _heroKpiGrid;
+        private StackPanel _contentHost;
         private TextBox _searchBox;
+        private ComboBox _catFilterCombo;
         private TextBlock _statusLabel;
         private Ellipse _statusDot;
         private TextBlock _gitStatusBox;
@@ -1266,11 +1264,11 @@ namespace EWUVaultApp
             }
             catch { }
 
-            Title = "EWU Vault — Desktop Course Materials Manager";
-            Width = 1180;
-            Height = 780;
-            MinWidth = 880;
-            MinHeight = 560;
+            Title = "EWU Vault — Bento Course Materials Manager";
+            Width = 1220;
+            Height = 800;
+            MinWidth = 900;
+            MinHeight = 580;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             FontFamily = new FontFamily("Segoe UI");
             AllowDrop = true;
@@ -1279,9 +1277,7 @@ namespace EWUVaultApp
             {
                 string icoPath = System.IO.Path.Combine(_store.RootDir, "EWUVault.ico");
                 if (File.Exists(icoPath))
-                {
                     Icon = BitmapFrame.Create(new Uri(icoPath, UriKind.Absolute));
-                }
             }
             catch { }
 
@@ -1298,29 +1294,23 @@ namespace EWUVaultApp
                     if (dropped != null && dropped.Length > 0)
                     {
                         var filesOnly = dropped.Where(File.Exists).ToArray();
-                        if (filesOnly.Length > 0) ShowUploadDialog(null, null, filesOnly);
+                        if (filesOnly.Length > 0)
+                        {
+                            string defSem = _semFilter != "ALL" ? _semFilter : null;
+                            string defCrs = _activeCourseId;
+                            if (!string.IsNullOrEmpty(defCrs))
+                            {
+                                var cObj = _store.Load().courses.FirstOrDefault(c => c.id == defCrs);
+                                if (cObj != null) defSem = cObj.semesterId;
+                            }
+                            ShowUploadDialog(defSem, defCrs, filesOnly);
+                        }
                     }
                 }
             };
 
-            _store.VaultChanged += () =>
-            {
-                Dispatcher.BeginInvoke(new Action(() => RefreshData()));
-            };
-
-            _gitSync.StatusChanged += () =>
-            {
-                Dispatcher.BeginInvoke(new Action(() => UpdateGitStatusUI()));
-            };
-
-            // Expand first course initially
-            var initVault = _store.Load();
-            var sortedSems = GetSortedSemesters(initVault);
-            if (sortedSems.Count > 0)
-            {
-                var firstCrs = initVault.courses.FirstOrDefault(c => c.semesterId == sortedSems[0].id);
-                if (firstCrs != null) _expandedCourses.Add(firstCrs.id);
-            }
+            _store.VaultChanged += () => Dispatcher.BeginInvoke(new Action(() => RefreshData()));
+            _gitSync.StatusChanged += () => Dispatcher.BeginInvoke(new Action(() => UpdateGitStatusUI()));
 
             RebuildShell();
             RefreshData();
@@ -1334,9 +1324,7 @@ namespace EWUVaultApp
                 _statusLabel.ToolTip = _gitSync.LastError;
             }
             if (_statusDot != null)
-            {
                 _statusDot.Fill = _gitSync.IsError ? _pal.Danger : _pal.AccentBlue;
-            }
             if (_gitStatusBox != null)
             {
                 _gitStatusBox.Text = _gitSync.StatusText + (_gitSync.IsError && !string.IsNullOrEmpty(_gitSync.LastError) ? "\n" + _gitSync.LastError : "");
@@ -1360,6 +1348,30 @@ namespace EWUVaultApp
             RefreshData();
         }
 
+        private Brush ToneAccent(string code)
+        {
+            int sum = 0;
+            string s = code ?? "";
+            for (int i = 0; i < s.Length; i++) sum += s[i];
+            int idx = sum % 4;
+            if (idx == 1) return _pal.AccentPeachText;
+            if (idx == 2) return new SolidColorBrush((Color)ColorConverter.ConvertFromString(_isDark ? "#69D8BD" : "#1D856F"));
+            if (idx == 3) return new SolidColorBrush((Color)ColorConverter.ConvertFromString(_isDark ? "#B6A2F8" : "#6A52C8"));
+            return _pal.AccentBlue;
+        }
+
+        private Brush ToneBg(string code)
+        {
+            int sum = 0;
+            string s = code ?? "";
+            for (int i = 0; i < s.Length; i++) sum += s[i];
+            int idx = sum % 4;
+            if (idx == 1) return _pal.BgBadgePeach;
+            if (idx == 2) return new SolidColorBrush((Color)ColorConverter.ConvertFromString(_isDark ? "#1B3332" : "#E6F6F2"));
+            if (idx == 3) return new SolidColorBrush((Color)ColorConverter.ConvertFromString(_isDark ? "#282240" : "#F0EDFD"));
+            return _pal.BgBadgeBlue;
+        }
+
         private Border MakeRoundedButton(string text, Brush bg, Brush fg, Brush border, Action onClick, double hPad = 14, double height = 34)
         {
             var b = new Border
@@ -1373,18 +1385,17 @@ namespace EWUVaultApp
                 Cursor = Cursors.Hand,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            var tb = new TextBlock
+            b.Child = new TextBlock
             {
                 Text = text,
                 Foreground = fg,
-                FontSize = 12.5,
+                FontSize = 12.2,
                 FontWeight = FontWeights.SemiBold,
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Center
             };
-            b.Child = tb;
             b.MouseLeftButtonUp += (s, e) => { e.Handled = true; if (onClick != null) onClick(); };
-            b.MouseEnter += (s, e) => { b.Opacity = 0.88; };
+            b.MouseEnter += (s, e) => { b.Opacity = 0.87; };
             b.MouseLeave += (s, e) => { b.Opacity = 1.0; };
             return b;
         }
@@ -1395,8 +1406,8 @@ namespace EWUVaultApp
             Background = _pal.BgPage;
 
             _rootGrid = new Grid();
-            _rootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // topbar
-            _rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // scroll body
+            _rootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            _rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
             // 1. TOP NAVBAR
             var nav = new Border
@@ -1404,64 +1415,79 @@ namespace EWUVaultApp
                 Background = _pal.BgNav,
                 BorderBrush = _pal.Border,
                 BorderThickness = new Thickness(0, 0, 0, 1),
-                Padding = new Thickness(24, 11, 24, 11)
+                Padding = new Thickness(24, 10, 24, 10)
             };
-            var navInner = new Grid { MaxWidth = 1160 };
+            var navInner = new Grid { MaxWidth = 1220 };
             navInner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             navInner.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            // Brand
-            var brand = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            var logo = new Border
+            var brand = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand };
+            brand.MouseLeftButtonUp += (s, e) => { _semFilter = "ALL"; _activeCourseId = null; _catFilter = "ALL"; _searchQuery = ""; if (_searchBox != null) _searchBox.Text = ""; RefreshData(); };
+            brand.Children.Add(new Border
             {
-                Width = 38, Height = 38, CornerRadius = new CornerRadius(10),
+                Width = 36, Height = 36, CornerRadius = new CornerRadius(10),
                 Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#233154")),
                 Margin = new Thickness(0, 0, 11, 0),
                 Child = new TextBlock
                 {
                     Text = "EV", Foreground = _pal.AccentPeachHero, FontWeight = FontWeights.ExtraBold,
-                    FontSize = 14, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+                    FontSize = 13.5, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
                 }
-            };
-            brand.Children.Add(logo);
+            });
             var brandText = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            brandText.Children.Add(new TextBlock { Text = "EWU Vault Desktop", FontWeight = FontWeights.Bold, FontSize = 15, Foreground = _pal.TextPrimary });
-            brandText.Children.Add(new TextBlock { Text = "East West University · PC File Manager", FontSize = 11.5, Foreground = _pal.TextMuted });
+            brandText.Children.Add(new TextBlock { Text = "EWU Vault Admin", FontWeight = FontWeights.ExtraBold, FontSize = 15, Foreground = _pal.TextPrimary });
+            brandText.Children.Add(new TextBlock { Text = "Desktop Manager · Auto-syncs to GitHub Pages", FontSize = 11.2, Foreground = _pal.TextMuted });
             brand.Children.Add(brandText);
             Grid.SetColumn(brand, 0);
             navInner.Children.Add(brand);
 
-            // Right actions
             var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            var statusWrap = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+            var statusPill = new Border
+            {
+                Background = _pal.BgCardSubtle, BorderBrush = _pal.Border, BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(99), Padding = new Thickness(11, 5, 11, 5),
+                Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center
+            };
+            var statusWrap = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             _statusDot = new Ellipse { Width = 7, Height = 7, Fill = _gitSync.IsError ? _pal.Danger : _pal.AccentBlue, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
+            _statusLabel = new TextBlock { Text = _gitSync.StatusText, FontSize = 11.5, Foreground = _pal.TextSecondary, VerticalAlignment = VerticalAlignment.Center };
             statusWrap.Children.Add(_statusDot);
-            _statusLabel = new TextBlock { Text = _gitSync.StatusText, FontSize = 12, Foreground = _pal.TextMuted, VerticalAlignment = VerticalAlignment.Center };
             statusWrap.Children.Add(_statusLabel);
-            actions.Children.Add(statusWrap);
+            statusPill.Child = statusWrap;
+            actions.Children.Add(statusPill);
 
-            // Theme toggle circle
             var themeBtn = new Border
             {
                 Width = 34, Height = 34, CornerRadius = new CornerRadius(17),
                 Background = _pal.BgCard, BorderBrush = _pal.Border, BorderThickness = new Thickness(1),
-                Margin = new Thickness(0, 0, 10, 0), Cursor = Cursors.Hand,
-                ToolTip = "Toggle light / dark theme",
-                Child = new TextBlock
-                {
-                    Text = _isDark ? "☀" : "◐", FontSize = 15, Foreground = _pal.TextPrimary,
-                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-                }
+                Margin = new Thickness(0, 0, 8, 0), Cursor = Cursors.Hand, ToolTip = "Toggle light / dark theme",
+                Child = new TextBlock { Text = _isDark ? "☀" : "◐", FontSize = 14, Foreground = _pal.TextPrimary, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
             };
             themeBtn.MouseLeftButtonUp += (s, e) => ToggleTheme();
             actions.Children.Add(themeBtn);
 
-            var webBtn = MakeRoundedButton("Open Website ↗", _pal.BgInput, _pal.TextPrimary, _pal.BorderStrong, () => OpenWebsiteInBrowser(), 13, 34);
-            webBtn.Margin = new Thickness(0, 0, 8, 0);
-            actions.Children.Add(webBtn);
+            var pushBtn = MakeRoundedButton("Push Now", _pal.BgPillPeach, _pal.AccentPeachText, _pal.BorderPeach, () => _gitSync.PushNow("Manual sync"), 12, 34);
+            pushBtn.Margin = new Thickness(0, 0, 8, 0);
+            actions.Children.Add(pushBtn);
 
-            var upBtn = MakeRoundedButton("+ Upload File", _pal.AccentPrimary, _pal.AccentPrimaryText, null, () => ShowUploadDialog(null, null, null), 15, 34);
-            actions.Children.Add(upBtn);
+            var liveBtn = MakeRoundedButton("Live Site ↗", _pal.BgInput, _pal.TextPrimary, _pal.BorderStrong, () =>
+            {
+                Process.Start(new ProcessStartInfo(GitSyncManager.LiveSiteUrl) { UseShellExecute = true });
+            }, 12, 34);
+            liveBtn.Margin = new Thickness(0, 0, 8, 0);
+            actions.Children.Add(liveBtn);
+
+            actions.Children.Add(MakeRoundedButton("+ Upload File", _pal.AccentPrimary, _pal.AccentPrimaryText, null, () =>
+            {
+                string defSem = _semFilter != "ALL" ? _semFilter : null;
+                string defCrs = _activeCourseId;
+                if (!string.IsNullOrEmpty(defCrs))
+                {
+                    var co = _store.Load().courses.FirstOrDefault(c => c.id == defCrs);
+                    if (co != null) defSem = co.semesterId;
+                }
+                ShowUploadDialog(defSem, defCrs, null);
+            }, 15, 34));
 
             Grid.SetColumn(actions, 1);
             navInner.Children.Add(actions);
@@ -1471,90 +1497,87 @@ namespace EWUVaultApp
 
             // 2. SCROLL BODY
             var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Background = _pal.BgPage };
-            var bodyStack = new StackPanel();
+            var body = new StackPanel();
 
-            // HERO BANNER
-            var hero = new Grid { Height = 152, ClipToBounds = true };
+            // COMPACT HERO BANNER + FLOATING BENTO KPIs
+            var hero = new Grid { Height = 148, ClipToBounds = true };
             string bannerPath = System.IO.Path.Combine(_store.WebDir, "assets", "campus-banner.jpg");
             if (File.Exists(bannerPath))
             {
                 try
                 {
-                    var img = new Image
+                    hero.Children.Add(new Image
                     {
                         Source = new BitmapImage(new Uri(bannerPath, UriKind.Absolute)),
                         Stretch = Stretch.UniformToFill,
                         HorizontalAlignment = HorizontalAlignment.Center,
                         VerticalAlignment = VerticalAlignment.Center
-                    };
-                    hero.Children.Add(img);
+                    });
                 }
                 catch { }
             }
-            var overlay = new Border
+            hero.Children.Add(new Border
             {
                 Background = new LinearGradientBrush(
-                    Color.FromArgb(232, 22, 31, 56),
-                    Color.FromArgb(192, 34, 44, 74),
-                    0)
-            };
-            hero.Children.Add(overlay);
-
-            var heroContent = new StackPanel { MaxWidth = 1160, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(24, 0, 24, 0) };
-            var eyebrow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 7) };
-            eyebrow.Children.Add(new Ellipse { Width = 7, Height = 7, Fill = _pal.AccentPeachHero, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
-            eyebrow.Children.Add(new TextBlock { Text = "YOUR ACADEMIC VAULT · DESKTOP APP", FontSize = 10.5, FontWeight = FontWeights.Bold, Foreground = _pal.AccentPeachHero });
-            heroContent.Children.Add(eyebrow);
-
-            var heroTitle = new TextBlock { FontSize = 31, FontWeight = FontWeights.ExtraBold, Foreground = Brushes.White, Margin = new Thickness(0, 0, 0, 6) };
-            heroTitle.Inlines.Add("Course materials, ");
-            heroTitle.Inlines.Add(new System.Windows.Documents.Run("at a glance.") { Foreground = _pal.AccentPeachHero });
-            heroContent.Children.Add(heroTitle);
-
-            heroContent.Children.Add(new TextBlock
-            {
-                Text = "Drag & drop files from your PC to upload, rename, edit, or delete semester-wise — synced live with your website.",
-                FontSize = 13.5, Foreground = new SolidColorBrush(Color.FromArgb(222, 236, 242, 255))
+                    Color.FromArgb(236, 20, 29, 54),
+                    Color.FromArgb(196, 30, 42, 72), 0)
             });
-            hero.Children.Add(heroContent);
-            bodyStack.Children.Add(hero);
 
-            // MAIN TWO-COLUMN DASHBOARD
-            var dash = new Grid { MaxWidth = 1160, Margin = new Thickness(24, 22, 24, 34) };
-            dash.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            dash.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22, GridUnitType.Pixel) });
-            dash.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(320, GridUnitType.Pixel) });
+            var heroGrid = new Grid { MaxWidth = 1220, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(24, 0, 24, 0) };
+            heroGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.3, GridUnitType.Star) });
+            heroGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+            heroGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            // LEFT COLUMN
-            var leftCol = new StackPanel();
+            var heroLeft = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            var eyebrow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+            eyebrow.Children.Add(new Ellipse { Width = 7, Height = 7, Fill = _pal.AccentPeachHero, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
+            eyebrow.Children.Add(new TextBlock { Text = "MODERN BENTO WORKSPACE · ADMIN APP", FontSize = 10.5, FontWeight = FontWeights.Bold, Foreground = _pal.AccentPeachHero });
+            heroLeft.Children.Add(eyebrow);
+            var hTitle = new TextBlock { FontSize = 29, FontWeight = FontWeights.ExtraBold, Foreground = Brushes.White, Margin = new Thickness(0, 0, 0, 5) };
+            hTitle.Inlines.Add("Course materials, ");
+            hTitle.Inlines.Add(new System.Windows.Documents.Run("organized.") { Foreground = _pal.AccentPeachHero });
+            heroLeft.Children.Add(hTitle);
+            heroLeft.Children.Add(new TextBlock
+            {
+                Text = "Switch semester tabs, click any course card, or drag & drop files directly from Explorer.",
+                FontSize = 13, Foreground = new SolidColorBrush(Color.FromArgb(222, 232, 238, 252))
+            });
+            Grid.SetColumn(heroLeft, 0);
+            heroGrid.Children.Add(heroLeft);
 
-            // Card 1: Search & Dropzone
-            var searchCard = MakeCard(new Thickness(20));
-            searchCard.Margin = new Thickness(0, 0, 0, 18);
-            var scStack = new StackPanel();
-            scStack.Children.Add(MakeSectionHeader("Find & upload materials", "⌕", false));
+            _heroKpiGrid = new UniformGrid { Columns = 2, Rows = 2, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(_heroKpiGrid, 2);
+            heroGrid.Children.Add(_heroKpiGrid);
+            hero.Children.Add(heroGrid);
+            body.Children.Add(hero);
 
-            var filterGrid = new Grid { Margin = new Thickness(0, 12, 0, 0) };
-            filterGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.4, GridUnitType.Star) });
-            filterGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
-            filterGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            // WORKSPACE CONTAINER
+            var ws = new StackPanel { MaxWidth = 1220, Margin = new Thickness(24, 18, 24, 34) };
 
-            var sfLeft = new StackPanel();
-            sfLeft.Children.Add(new TextBlock { Text = "Search across vault", FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = _pal.TextPrimary, Margin = new Thickness(0, 0, 0, 5) });
+            // STICKY-STYLE SEMESTER TABS & CONTROLS BAR
+            var toolbar = MakeCard(new Thickness(10, 8, 10, 8));
+            toolbar.CornerRadius = new CornerRadius(14);
+            toolbar.Margin = new Thickness(0, 0, 0, 18);
+            var tbGrid = new Grid();
+            tbGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            tbGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            _semTabsPanel = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(_semTabsPanel, 0);
+            tbGrid.Children.Add(_semTabsPanel);
+
+            var tbRight = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             _searchBox = new TextBox
             {
-                Text = _searchQuery, Height = 36, Padding = new Thickness(10, 7, 10, 6),
+                Text = _searchQuery, Width = 200, Height = 33, Padding = new Thickness(10, 6, 10, 5),
                 Background = _pal.BgInput, Foreground = _pal.TextPrimary,
-                BorderBrush = _pal.Border, BorderThickness = new Thickness(1), FontSize = 13
+                BorderBrush = _pal.Border, BorderThickness = new Thickness(1), FontSize = 12.5,
+                Margin = new Thickness(8, 0, 8, 0), ToolTip = "Search courses or files"
             };
             _searchBox.TextChanged += (s, e) => { if (!_suppressFilterEvents) { _searchQuery = _searchBox.Text; RefreshData(); } };
-            sfLeft.Children.Add(_searchBox);
-            Grid.SetColumn(sfLeft, 0);
-            filterGrid.Children.Add(sfLeft);
+            tbRight.Children.Add(_searchBox);
 
-            var sfRight = new StackPanel();
-            sfRight.Children.Add(new TextBlock { Text = "Category filter", FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = _pal.TextPrimary, Margin = new Thickness(0, 0, 0, 5) });
-            _catFilterCombo = new ComboBox { Height = 36, FontSize = 13 };
+            _catFilterCombo = new ComboBox { Height = 33, Width = 132, FontSize = 12, Margin = new Thickness(0, 0, 8, 0) };
             _catFilterCombo.Items.Add("ALL");
             foreach (var c in VaultConstants.Categories) _catFilterCombo.Items.Add(c);
             _suppressFilterEvents = true;
@@ -1568,188 +1591,22 @@ namespace EWUVaultApp
                     RefreshData();
                 }
             };
-            sfRight.Children.Add(_catFilterCombo);
-            Grid.SetColumn(sfRight, 2);
-            filterGrid.Children.Add(sfRight);
-            scStack.Children.Add(filterGrid);
+            tbRight.Children.Add(_catFilterCombo);
 
-            // Drag & Drop bar
-            var dropBar = new Border
-            {
-                Margin = new Thickness(0, 14, 0, 0),
-                Padding = new Thickness(14, 11, 14, 11),
-                CornerRadius = new CornerRadius(11),
-                Background = _pal.BgCardSubtle,
-                BorderBrush = _pal.BorderStrong,
-                BorderThickness = new Thickness(1.2),
-                Cursor = Cursors.Hand
-            };
-            var dbGrid = new Grid();
-            dbGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            dbGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var dbCopy = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            dbCopy.Children.Add(new TextBlock { Text = "Drop files anywhere on this window to upload", FontWeight = FontWeights.Bold, FontSize = 13, Foreground = _pal.TextPrimary });
-            dbCopy.Children.Add(new TextBlock { Text = "Or click here to pick PDF, PPTX, DOCX, images, ZIP, code files from PC", FontSize = 11.5, Foreground = _pal.TextMuted });
-            dbGrid.Children.Add(dbCopy);
-            var browsePill = new Border
-            {
-                Padding = new Thickness(11, 5, 11, 5), CornerRadius = new CornerRadius(99),
-                Background = _pal.BgCard, BorderBrush = _pal.Border, BorderThickness = new Thickness(1),
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = new TextBlock { Text = "Browse PC", FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = _pal.TextPrimary }
-            };
-            Grid.SetColumn(browsePill, 1);
-            dbGrid.Children.Add(browsePill);
-            dropBar.Child = dbGrid;
-            dropBar.MouseLeftButtonUp += (s, e) => ShowUploadDialog(null, null, null);
-            scStack.Children.Add(dropBar);
+            tbRight.Children.Add(MakeRoundedButton("+ Semester", _pal.BgInput, _pal.TextPrimary, _pal.BorderStrong, () => ShowSemesterDialog(null), 12, 33));
+            Grid.SetColumn(tbRight, 1);
+            tbGrid.Children.Add(tbRight);
+            toolbar.Child = tbGrid;
+            ws.Children.Add(toolbar);
 
-            searchCard.Child = scStack;
-            leftCol.Children.Add(searchCard);
+            // MAIN CONTENT HOST (switches cleanly between Bento Overview and Course Files Explorer)
+            _contentHost = new StackPanel();
+            ws.Children.Add(_contentHost);
 
-            // Card 2: Semesters & Courses
-            var semCard = MakeCard(new Thickness(20));
-            var semCardStack = new StackPanel();
-            var semTop = new Grid { Margin = new Thickness(0, 0, 0, 14) };
-            semTop.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            semTop.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var stLeft = new StackPanel();
-            stLeft.Children.Add(new TextBlock { Text = "SEMESTER ARCHIVE", FontSize = 10.5, FontWeight = FontWeights.Bold, Foreground = _pal.AccentPeachText, Margin = new Thickness(0, 0, 0, 3) });
-            stLeft.Children.Add(new TextBlock { Text = "Manage semesters and courses", FontSize = 19, FontWeight = FontWeights.ExtraBold, Foreground = _pal.TextPrimary });
-            semTop.Children.Add(stLeft);
-
-            var addSemBtn = MakeRoundedButton("+ Semester", _pal.BgCard, _pal.TextPrimary, _pal.BorderStrong, () => ShowSemesterDialog(null), 15, 34);
-            Grid.SetColumn(addSemBtn, 1);
-            semTop.Children.Add(addSemBtn);
-            semCardStack.Children.Add(semTop);
-
-            _semestersPanel = new StackPanel();
-            semCardStack.Children.Add(_semestersPanel);
-
-            semCard.Child = semCardStack;
-            leftCol.Children.Add(semCard);
-
-            Grid.SetColumn(leftCol, 0);
-            dash.Children.Add(leftCol);
-
-            // RIGHT SIDEBAR
-            var sideCard = MakeCard(new Thickness(18));
-            sideCard.VerticalAlignment = VerticalAlignment.Top;
-            var sideStack = new StackPanel();
-            sideStack.Children.Add(MakeSectionHeader("EWU Vault Overview", "▦", false));
-
-            sideStack.Children.Add(new TextBlock { Text = "ACTIVE SEMESTER", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = _pal.TextMuted, Margin = new Thickness(0, 14, 0, 5) });
-            _sidebarSemCombo = new ComboBox { Height = 36, FontSize = 12.5, Margin = new Thickness(0, 0, 0, 14) };
-            _sidebarSemCombo.SelectionChanged += (s, e) =>
-            {
-                if (!_suppressFilterEvents && _sidebarSemCombo.SelectedValue != null)
-                {
-                    _semFilter = _sidebarSemCombo.SelectedValue.ToString();
-                    RefreshData();
-                }
-            };
-            sideStack.Children.Add(_sidebarSemCombo);
-
-            var catTableBorder = new Border
-            {
-                BorderBrush = _pal.Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(11),
-                Background = _pal.BgCardSubtle, Padding = new Thickness(0)
-            };
-            _sidebarCatPanel = new StackPanel();
-            catTableBorder.Child = _sidebarCatPanel;
-            sideStack.Children.Add(catTableBorder);
-
-            // Storage bar
-            var storHead = new Grid { Margin = new Thickness(0, 15, 0, 6) };
-            storHead.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            storHead.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            storHead.Children.Add(new TextBlock { Text = "Vault storage", FontSize = 12, Foreground = _pal.TextSecondary });
-            _sidebarTotalSize = new TextBlock { Text = "0 KB", FontSize = 12, FontWeight = FontWeights.Bold, Foreground = _pal.TextPrimary };
-            Grid.SetColumn(_sidebarTotalSize, 1);
-            storHead.Children.Add(_sidebarTotalSize);
-            sideStack.Children.Add(storHead);
-
-            var track = new Border { Height = 7, CornerRadius = new CornerRadius(4), Background = _pal.BgPill, ClipToBounds = true };
-            _storageBarFill = new Border { Height = 7, CornerRadius = new CornerRadius(4), Background = _pal.AccentBlue, HorizontalAlignment = HorizontalAlignment.Left, Width = 18 };
-            track.Child = _storageBarFill;
-            sideStack.Children.Add(track);
-
-            _sidebarSummaryText = new TextBlock { Text = "", FontSize = 11.5, Foreground = _pal.TextMuted, Margin = new Thickness(0, 8, 0, 14), TextWrapping = TextWrapping.Wrap };
-            sideStack.Children.Add(_sidebarSummaryText);
-
-            // GitHub Auto-Push controls
-            var syncCard = new Border
-            {
-                Background = _pal.BgCardSubtle,
-                BorderBrush = _pal.Border,
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(11, 9, 11, 9),
-                Margin = new Thickness(0, 0, 0, 10)
-            };
-            var syncSp = new StackPanel();
-            var autoChk = new CheckBox
-            {
-                Content = "Auto-push to GitHub on change",
-                IsChecked = _gitSync.AutoPushEnabled,
-                FontSize = 12,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = _pal.TextPrimary
-            };
-            autoChk.Checked += (s, e) => _gitSync.SetAutoPush(true);
-            autoChk.Unchecked += (s, e) => _gitSync.SetAutoPush(false);
-            syncSp.Children.Add(autoChk);
-            _gitStatusBox = new TextBlock
-            {
-                Text = _gitSync.StatusText,
-                FontSize = 11,
-                Foreground = _gitSync.IsError ? _pal.Danger : _pal.TextMuted,
-                Margin = new Thickness(20, 4, 0, 0),
-                TextWrapping = TextWrapping.Wrap
-            };
-            syncSp.Children.Add(_gitStatusBox);
-            syncCard.Child = syncSp;
-            sideStack.Children.Add(syncCard);
-
-            var liveGhBtn = MakeRoundedButton("Open Live GitHub Site ↗", _pal.AccentPrimary, _pal.AccentPrimaryText, null, () =>
-            {
-                Process.Start(new ProcessStartInfo(GitSyncManager.LiveSiteUrl) { UseShellExecute = true });
-            }, 12, 36);
-            liveGhBtn.Margin = new Thickness(0, 0, 0, 7);
-            sideStack.Children.Add(liveGhBtn);
-
-            var pushNowBtn = MakeRoundedButton("Push to GitHub Now", _pal.BgPillPeach, _pal.AccentPeachText, _pal.BorderPeach, () =>
-            {
-                _gitSync.PushNow("Manual sync from desktop app");
-            }, 12, 34);
-            pushNowBtn.Margin = new Thickness(0, 0, 0, 7);
-            sideStack.Children.Add(pushNowBtn);
-
-            var openWebBtn = MakeRoundedButton("Open Local Preview ↗", _pal.BgInput, _pal.TextPrimary, _pal.BorderStrong, () => OpenWebsiteInBrowser(), 12, 34);
-            openWebBtn.Margin = new Thickness(0, 0, 0, 7);
-            sideStack.Children.Add(openWebBtn);
-
-            var appWinBtn = MakeRoundedButton("Open Web App View (Edge)", _pal.BgInput, _pal.TextPrimary, _pal.BorderStrong, () => OpenWebAppWindow(), 12, 34);
-            appWinBtn.Margin = new Thickness(0, 0, 0, 7);
-            sideStack.Children.Add(appWinBtn);
-
-            var zipBtn = MakeRoundedButton("Export Full Backup (.zip)", _pal.BgInput, _pal.TextPrimary, _pal.BorderStrong, () => ExportZipBackup(), 12, 34);
-            zipBtn.Margin = new Thickness(0, 0, 0, 7);
-            sideStack.Children.Add(zipBtn);
-
-            var fldBtn = MakeRoundedButton("Open Uploads Folder", _pal.BgInput, _pal.TextPrimary, _pal.Border, () => OpenUploadsFolder(), 12, 34);
-            sideStack.Children.Add(fldBtn);
-
-            sideCard.Child = sideStack;
-            Grid.SetColumn(sideCard, 2);
-            dash.Children.Add(sideCard);
-
-            bodyStack.Children.Add(dash);
-            scroll.Content = bodyStack;
+            body.Children.Add(ws);
+            scroll.Content = body;
             Grid.SetRow(scroll, 1);
             _rootGrid.Children.Add(scroll);
-
             Content = _rootGrid;
         }
 
@@ -1764,79 +1621,226 @@ namespace EWUVaultApp
                 Padding = pad,
                 Effect = new DropShadowEffect
                 {
-                    Color = _isDark ? Colors.Black : Color.FromRgb(25, 42, 78),
-                    BlurRadius = _isDark ? 24 : 18,
-                    ShadowDepth = 3,
-                    Opacity = _isDark ? 0.35 : 0.06
+                    Color = _isDark ? Colors.Black : Color.FromRgb(20, 36, 72),
+                    BlurRadius = _isDark ? 22 : 16,
+                    ShadowDepth = 2,
+                    Opacity = _isDark ? 0.32 : 0.055
                 }
             };
         }
 
-        private StackPanel MakeSectionHeader(string title, string icon, bool peach)
+        private void AddHeroKpi(string label, string value, bool peach)
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            row.Children.Add(new Border
+            var box = new Border
             {
-                Width = 26, Height = 26, CornerRadius = new CornerRadius(7),
-                Background = peach ? _pal.BgBadgePeach : _pal.BgBadgeBlue,
-                Margin = new Thickness(0, 0, 9, 0),
-                Child = new TextBlock
-                {
-                    Text = icon, FontSize = 13, FontWeight = FontWeights.Bold,
-                    Foreground = peach ? _pal.AccentPeachText : _pal.AccentBlue,
-                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-                }
-            });
-            row.Children.Add(new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeights.Bold, Foreground = _pal.TextPrimary, VerticalAlignment = VerticalAlignment.Center });
-            return row;
+                Margin = new Thickness(4),
+                Padding = new Thickness(12, 9, 12, 9),
+                CornerRadius = new CornerRadius(12),
+                Background = new SolidColorBrush(Color.FromArgb(_isDark ? (byte)20 : (byte)26, 255, 255, 255)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(42, 255, 255, 255)),
+                BorderThickness = new Thickness(1)
+            };
+            var sp = new StackPanel();
+            sp.Children.Add(new TextBlock { Text = label.ToUpperInvariant(), FontSize = 9.5, FontWeight = FontWeights.Bold, Foreground = new SolidColorBrush(Color.FromArgb(190, 226, 234, 250)) });
+            sp.Children.Add(new TextBlock { Text = value, FontSize = 18, FontWeight = FontWeights.ExtraBold, Foreground = peach ? _pal.AccentPeachHero : Brushes.White, Margin = new Thickness(0, 1, 0, 0) });
+            box.Child = sp;
+            _heroKpiGrid.Children.Add(box);
         }
 
         private void RefreshData()
         {
             VaultData v = _store.Load();
             var sortedSems = GetSortedSemesters(v);
-
-            // Populate sidebar semester dropdown
-            _suppressFilterEvents = true;
-            var semOpts = new List<KeyValuePair<string, string>>();
-            semOpts.Add(new KeyValuePair<string, string>("ALL", "All Semesters"));
-            foreach (var s in sortedSems) semOpts.Add(new KeyValuePair<string, string>(s.id, s.term + " " + s.year + (string.IsNullOrEmpty(s.label) ? "" : " — " + s.label)));
-            _sidebarSemCombo.ItemsSource = semOpts;
-            _sidebarSemCombo.DisplayMemberPath = "Value";
-            _sidebarSemCombo.SelectedValuePath = "Key";
             if (_semFilter != "ALL" && !sortedSems.Any(s => s.id == _semFilter)) _semFilter = "ALL";
-            _sidebarSemCombo.SelectedValue = _semFilter;
-            _suppressFilterEvents = false;
+            if (_activeCourseId != null && !v.courses.Any(c => c.id == _activeCourseId)) _activeCourseId = null;
 
-            // Sidebar category table
-            var scopeFiles = _semFilter == "ALL" ? v.files : v.files.Where(f => f.semesterId == _semFilter).ToList();
-            _sidebarCatPanel.Children.Clear();
+            // Hero KPIs
+            _heroKpiGrid.Children.Clear();
+            long totalBytes = v.files.Sum(f => f.size);
+            AddHeroKpi("Semesters", v.semesters.Count.ToString(), false);
+            AddHeroKpi("Courses", v.courses.Count.ToString(), false);
+            AddHeroKpi("Total Files", v.files.Count.ToString(), false);
+            AddHeroKpi("Archive Size", VaultConstants.FormatBytes(totalBytes), true);
 
-            var hdr = new Grid { Background = _pal.BgCardSubtle, Margin = new Thickness(12, 8, 12, 8) };
+            // Semester Tabs
+            _semTabsPanel.Children.Clear();
+            Action<string, string, int> addTab = (id, label, count) =>
+            {
+                bool active = _semFilter == id;
+                string capturedId = id;
+                var tb = MakeRoundedButton(label + "  (" + count + ")",
+                    active ? _pal.AccentPrimary : Brushes.Transparent,
+                    active ? _pal.AccentPrimaryText : _pal.TextSecondary,
+                    active ? null : Brushes.Transparent,
+                    () => { _semFilter = capturedId; _activeCourseId = null; RefreshData(); },
+                    13, 33);
+                tb.Margin = new Thickness(0, 0, 5, 0);
+                _semTabsPanel.Children.Add(tb);
+            };
+            addTab("ALL", "All Semesters", v.files.Count);
+            foreach (var s in sortedSems)
+                addTab(s.id, s.term + " " + s.year, v.files.Count(f => f.semesterId == s.id));
+
+            _contentHost.Children.Clear();
+            string q = (_searchQuery ?? "").Trim().ToLowerInvariant();
+            if (_activeCourseId != null || !string.IsNullOrEmpty(q))
+            {
+                RenderCourseDetailView(v, q);
+            }
+            else
+            {
+                RenderBentoOverview(v, sortedSems);
+            }
+        }
+
+        private void RenderBentoOverview(VaultData v, List<SemesterItem> sortedSems)
+        {
+            var semObj = v.semesters.FirstOrDefault(s => s.id == _semFilter);
+            var scopeCourses = _semFilter == "ALL" ? v.courses : v.courses.Where(c => c.semesterId == _semFilter).ToList();
+            if (_catFilter != "ALL")
+                scopeCourses = scopeCourses.Where(c => v.files.Any(f => f.courseId == c.id && f.category == _catFilter)).ToList();
+
+            // Section header
+            var hdr = new Grid { Margin = new Thickness(0, 0, 0, 12) };
             hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
-            hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(74) });
-            hdr.Children.Add(new TextBlock { Text = "CATEGORY", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = _pal.TextMuted });
-            var h2 = new TextBlock { Text = "FILES", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = _pal.TextMuted, HorizontalAlignment = HorizontalAlignment.Center };
-            Grid.SetColumn(h2, 1); hdr.Children.Add(h2);
-            var h3 = new TextBlock { Text = "SIZE", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = _pal.TextMuted, HorizontalAlignment = HorizontalAlignment.Right };
-            Grid.SetColumn(h3, 2); hdr.Children.Add(h3);
-            _sidebarCatPanel.Children.Add(hdr);
+            hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var hl = new StackPanel();
+            hl.Children.Add(new TextBlock { Text = semObj != null ? (semObj.term + " " + semObj.year).ToUpperInvariant() : "ALL SEMESTERS", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = _pal.AccentPeachText });
+            hl.Children.Add(new TextBlock { Text = semObj != null ? semObj.term + " " + semObj.year + " Courses" : "All Courses", FontSize = 19, FontWeight = FontWeights.ExtraBold, Foreground = _pal.TextPrimary });
+            hdr.Children.Add(hl);
 
+            var hr = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            if (semObj != null)
+            {
+                SemesterItem capturedSem = semObj;
+                var editSem = MakeRoundedButton("Edit Semester", _pal.BgCard, _pal.TextSecondary, _pal.BorderStrong, () => ShowSemesterDialog(capturedSem), 11, 31);
+                editSem.Margin = new Thickness(0, 0, 7, 0);
+                hr.Children.Add(editSem);
+                var delSem = MakeRoundedButton("Delete Semester", _pal.DangerBg, _pal.Danger, _pal.DangerBorder, () =>
+                {
+                    if (MessageBox.Show("Delete " + capturedSem.term + " " + capturedSem.year + " and all courses/files inside it?", "Confirm Delete", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
+                    {
+                        _store.DeleteSemester(capturedSem.id);
+                        _semFilter = "ALL";
+                    }
+                }, 11, 31);
+                delSem.Margin = new Thickness(0, 0, 7, 0);
+                hr.Children.Add(delSem);
+            }
+            hr.Children.Add(MakeRoundedButton("+ Add Course", _pal.AccentPrimary, _pal.AccentPrimaryText, null, () => ShowCourseDialog(null, semObj != null ? semObj.id : null), 13, 31));
+            Grid.SetColumn(hr, 1);
+            hdr.Children.Add(hr);
+            _contentHost.Children.Add(hdr);
+
+            // Course Bento Cards Grid (3 columns)
+            var cardsGrid = new UniformGrid { Columns = 3, Margin = new Thickness(-7, 0, -7, 18) };
+            foreach (var c in scopeCourses.OrderByDescending(x => { var sx = v.semesters.FirstOrDefault(s => s.id == x.semesterId); return sx != null ? sx.year * 10 + VaultConstants.TermOrder(sx.term) : 0; }).ThenBy(x => x.code))
+            {
+                CourseItem cc = c;
+                var sem = v.semesters.FirstOrDefault(s => s.id == c.semesterId);
+                var cFiles = v.files.Where(f => f.courseId == c.id).ToList();
+                long bytes = cFiles.Sum(f => f.size);
+                Brush accent = ToneAccent(c.code);
+                Brush accentBg = ToneBg(c.code);
+
+                var card = MakeCard(new Thickness(0));
+                card.Margin = new Thickness(7);
+                card.CornerRadius = new CornerRadius(15);
+                card.ClipToBounds = true;
+                card.Cursor = Cursors.Hand;
+                card.MouseLeftButtonUp += (s, e) => { _activeCourseId = cc.id; RefreshData(); };
+                card.MouseEnter += (s, e) => { card.BorderBrush = _pal.BorderStrong; };
+                card.MouseLeave += (s, e) => { card.BorderBrush = _pal.Border; };
+
+                var inner = new StackPanel();
+                inner.Children.Add(new Border { Height = 4, Background = accent });
+                var pad = new StackPanel { Margin = new Thickness(16, 13, 16, 14) };
+
+                var topRow = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+                topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                topRow.Children.Add(MakeChip(c.code, accentBg, accent, null, true));
+                var semTag = new TextBlock { Text = sem != null ? sem.term + " " + sem.year : "", FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = _pal.TextMuted, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+                Grid.SetColumn(semTag, 2);
+                topRow.Children.Add(semTag);
+                pad.Children.Add(topRow);
+
+                pad.Children.Add(new TextBlock { Text = c.title, FontSize = 15, FontWeight = FontWeights.ExtraBold, Foreground = _pal.TextPrimary, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 3) });
+                string meta = (c.credits > 0 ? c.credits + " CR" : "") + (string.IsNullOrEmpty(c.section) ? "" : " · Sec " + c.section) + (string.IsNullOrEmpty(c.faculty) ? "" : " · " + c.faculty);
+                pad.Children.Add(new TextBlock { Text = meta.Trim(' ', '·'), FontSize = 11.5, Foreground = _pal.TextMuted, Margin = new Thickness(0, 0, 0, 12) });
+
+                var foot = new Border { BorderBrush = _pal.Border, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 10, 0, 0) };
+                var fg = new Grid();
+                fg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                fg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                fg.Children.Add(new TextBlock { Text = cFiles.Count + " files · " + VaultConstants.FormatBytes(bytes), FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = _pal.TextSecondary, VerticalAlignment = VerticalAlignment.Center });
+
+                var miniActs = new StackPanel { Orientation = Orientation.Horizontal };
+                var uBtn = MakeRoundedButton("+ File", accentBg, accent, null, () => ShowUploadDialog(cc.semesterId, cc.id, null), 8, 25);
+                uBtn.Margin = new Thickness(0, 0, 4, 0);
+                miniActs.Children.Add(uBtn);
+                var eBtn = MakeRoundedButton("Edit", _pal.BgInput, _pal.TextSecondary, _pal.Border, () => ShowCourseDialog(cc, cc.semesterId), 8, 25);
+                eBtn.Margin = new Thickness(0, 0, 4, 0);
+                miniActs.Children.Add(eBtn);
+                miniActs.Children.Add(MakeRoundedButton("×", _pal.DangerBg, _pal.Danger, _pal.DangerBorder, () =>
+                {
+                    if (MessageBox.Show("Delete course " + cc.code + " and all its files?", "Confirm Delete", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
+                        _store.DeleteCourse(cc.id);
+                }, 8, 25));
+                Grid.SetColumn(miniActs, 1);
+                fg.Children.Add(miniActs);
+                foot.Child = fg;
+                pad.Children.Add(foot);
+                inner.Children.Add(pad);
+                card.Child = inner;
+                cardsGrid.Children.Add(card);
+            }
+
+            // + Add Course Bento placeholder tile
+            var addCard = new Border
+            {
+                Margin = new Thickness(7),
+                CornerRadius = new CornerRadius(15),
+                Background = _pal.BgCardSubtle,
+                BorderBrush = _pal.BorderStrong,
+                BorderThickness = new Thickness(1.4),
+                MinHeight = 148,
+                Cursor = Cursors.Hand
+            };
+            addCard.MouseLeftButtonUp += (s, e) => ShowCourseDialog(null, semObj != null ? semObj.id : null);
+            var acStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            acStack.Children.Add(new TextBlock { Text = "+ Add Course", FontSize = 15, FontWeight = FontWeights.Bold, Foreground = _pal.AccentBlue, HorizontalAlignment = HorizontalAlignment.Center });
+            acStack.Children.Add(new TextBlock { Text = "Create a new course card", FontSize = 11.5, Foreground = _pal.TextMuted, Margin = new Thickness(0, 3, 0, 0) });
+            addCard.Child = acStack;
+            cardsGrid.Children.Add(addCard);
+            _contentHost.Children.Add(cardsGrid);
+
+            // Lower Bento Row: Category Breakdown + GitHub Sync / Quick Actions
+            var lower = new Grid();
+            lower.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.25, GridUnitType.Star) });
+            lower.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
+            lower.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var catCard = MakeCard(new Thickness(18));
+            var catStack = new StackPanel();
+            catStack.Children.Add(new TextBlock { Text = "BREAKDOWN", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = _pal.AccentPeachText });
+            catStack.Children.Add(new TextBlock { Text = "Materials by type", FontSize = 16, FontWeight = FontWeights.ExtraBold, Foreground = _pal.TextPrimary, Margin = new Thickness(0, 1, 0, 10) });
+
+            var catTiles = new UniformGrid { Columns = 2 };
+            var scopeFiles = _semFilter == "ALL" ? v.files : v.files.Where(f => f.semesterId == _semFilter).ToList();
             foreach (var cat in VaultConstants.Categories)
             {
-                var catFiles = scopeFiles.Where(f => f.category == cat).ToList();
-                long sz = catFiles.Sum(f => f.size);
-                bool active = _catFilter == cat;
-
-                var rowBorder = new Border
-                {
-                    Background = active ? _pal.BgBadgeBlue : Brushes.Transparent,
-                    BorderBrush = _pal.Border, BorderThickness = new Thickness(0, 1, 0, 0),
-                    Padding = new Thickness(12, 8, 12, 8), Cursor = Cursors.Hand
-                };
                 string capturedCat = cat;
-                rowBorder.MouseLeftButtonUp += (s, e) =>
+                var cf = scopeFiles.Where(f => f.category == cat).ToList();
+                bool act = _catFilter == cat;
+                var tile = new Border
+                {
+                    Margin = new Thickness(3), Padding = new Thickness(11, 9, 11, 9), CornerRadius = new CornerRadius(10),
+                    Background = act ? _pal.BgBadgeBlue : _pal.BgCardSubtle,
+                    BorderBrush = act ? _pal.AccentBlue : _pal.Border, BorderThickness = new Thickness(1), Cursor = Cursors.Hand
+                };
+                tile.MouseLeftButtonUp += (s, e) =>
                 {
                     _catFilter = _catFilter == capturedCat ? "ALL" : capturedCat;
                     _suppressFilterEvents = true;
@@ -1844,287 +1848,221 @@ namespace EWUVaultApp
                     _suppressFilterEvents = false;
                     RefreshData();
                 };
-                var rg = new Grid();
-                rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
-                rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(74) });
-                rg.Children.Add(new TextBlock { Text = cat, FontSize = 12, Foreground = active ? _pal.AccentBlue : _pal.TextSecondary, FontWeight = active ? FontWeights.Bold : FontWeights.Normal });
-                var c2 = new TextBlock { Text = catFiles.Count.ToString(), FontSize = 12, FontWeight = FontWeights.Bold, Foreground = _pal.TextPrimary, HorizontalAlignment = HorizontalAlignment.Center };
-                Grid.SetColumn(c2, 1); rg.Children.Add(c2);
-                var c3 = new TextBlock { Text = VaultConstants.FormatBytes(sz), FontSize = 11.5, Foreground = _pal.TextMuted, HorizontalAlignment = HorizontalAlignment.Right };
-                Grid.SetColumn(c3, 2); rg.Children.Add(c3);
-                rowBorder.Child = rg;
-                _sidebarCatPanel.Children.Add(rowBorder);
+                var tg = new Grid();
+                tg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                tg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var tl = new StackPanel();
+                tl.Children.Add(new TextBlock { Text = cat, FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = _pal.TextPrimary });
+                tl.Children.Add(new TextBlock { Text = VaultConstants.FormatBytes(cf.Sum(f => f.size)), FontSize = 10.5, Foreground = _pal.TextMuted });
+                tg.Children.Add(tl);
+                var tr = new TextBlock { Text = cf.Count.ToString(), FontSize = 15, FontWeight = FontWeights.ExtraBold, Foreground = _pal.AccentBlue, VerticalAlignment = VerticalAlignment.Center };
+                Grid.SetColumn(tr, 1);
+                tg.Children.Add(tr);
+                tile.Child = tg;
+                catTiles.Children.Add(tile);
             }
+            catStack.Children.Add(catTiles);
+            catCard.Child = catStack;
+            Grid.SetColumn(catCard, 0);
+            lower.Children.Add(catCard);
 
-            long totalBytes = scopeFiles.Sum(f => f.size);
-            _sidebarTotalSize.Text = VaultConstants.FormatBytes(totalBytes);
-            double pct = Math.Min(1.0, Math.Max(scopeFiles.Count > 0 ? 0.08 : 0.03, totalBytes / (100.0 * 1024.0 * 1024.0)));
-            _storageBarFill.Width = Math.Round(280 * pct);
+            // Sync & Quick Actions Bento Card
+            var syncCard = MakeCard(new Thickness(18));
+            var syStack = new StackPanel();
+            syStack.Children.Add(new TextBlock { Text = "GITHUB SYNC & TOOLS", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = _pal.AccentPeachText });
+            syStack.Children.Add(new TextBlock { Text = "Auto-push & backups", FontSize = 16, FontWeight = FontWeights.ExtraBold, Foreground = _pal.TextPrimary, Margin = new Thickness(0, 1, 0, 10) });
 
-            int semCount = _semFilter == "ALL" ? v.semesters.Count : 1;
-            int crsCount = _semFilter == "ALL" ? v.courses.Count : v.courses.Count(c => c.semesterId == _semFilter);
-            _sidebarSummaryText.Text = string.Format("{0} semester(s) · {1} course(s) · {2} file(s) synced locally.", semCount, crsCount, scopeFiles.Count);
+            var autoBox = new Border { Background = _pal.BgCardSubtle, BorderBrush = _pal.Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 9, 12, 9), Margin = new Thickness(0, 0, 0, 10) };
+            var asp = new StackPanel();
+            var chk = new CheckBox { Content = "Auto-push to GitHub on every change", IsChecked = _gitSync.AutoPushEnabled, FontSize = 12.2, FontWeight = FontWeights.SemiBold, Foreground = _pal.TextPrimary };
+            chk.Checked += (s, e) => _gitSync.SetAutoPush(true);
+            chk.Unchecked += (s, e) => _gitSync.SetAutoPush(false);
+            asp.Children.Add(chk);
+            _gitStatusBox = new TextBlock { Text = _gitSync.StatusText, FontSize = 11, Foreground = _gitSync.IsError ? _pal.Danger : _pal.TextMuted, Margin = new Thickness(20, 4, 0, 0), TextWrapping = TextWrapping.Wrap };
+            asp.Children.Add(_gitStatusBox);
+            autoBox.Child = asp;
+            syStack.Children.Add(autoBox);
 
-            // Render semesters
-            _semestersPanel.Children.Clear();
-            var visibleSems = _semFilter == "ALL" ? sortedSems : sortedSems.Where(s => s.id == _semFilter).ToList();
+            var b1 = MakeRoundedButton("Open Live GitHub Site ↗", _pal.AccentPrimary, _pal.AccentPrimaryText, null, () => Process.Start(new ProcessStartInfo(GitSyncManager.LiveSiteUrl) { UseShellExecute = true }), 12, 34);
+            b1.Margin = new Thickness(0, 0, 0, 7); syStack.Children.Add(b1);
+            var b2 = MakeRoundedButton("Open Local Preview ↗", _pal.BgInput, _pal.TextPrimary, _pal.BorderStrong, () => OpenWebsiteInBrowser(), 12, 33);
+            b2.Margin = new Thickness(0, 0, 0, 7); syStack.Children.Add(b2);
+            var b3 = MakeRoundedButton("Export Full Backup (.zip)", _pal.BgInput, _pal.TextPrimary, _pal.BorderStrong, () => ExportZipBackup(), 12, 33);
+            b3.Margin = new Thickness(0, 0, 0, 7); syStack.Children.Add(b3);
+            syStack.Children.Add(MakeRoundedButton("Open Uploads Folder", _pal.BgInput, _pal.TextSecondary, _pal.Border, () => OpenUploadsFolder(), 12, 33));
 
-            if (visibleSems.Count == 0)
-            {
-                var empty = new Border
-                {
-                    Background = _pal.BgCardSubtle, BorderBrush = _pal.BorderStrong, BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(12), Padding = new Thickness(24), Margin = new Thickness(0, 6, 0, 0)
-                };
-                var es = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
-                es.Children.Add(new TextBlock { Text = "No semesters yet", FontWeight = FontWeights.Bold, FontSize = 15, Foreground = _pal.TextPrimary, HorizontalAlignment = HorizontalAlignment.Center });
-                es.Children.Add(new TextBlock { Text = "Click + Semester to organize your university courses and files.", FontSize = 12.5, Foreground = _pal.TextMuted, Margin = new Thickness(0, 4, 0, 12) });
-                es.Children.Add(MakeRoundedButton("+ Add First Semester", _pal.AccentPrimary, _pal.AccentPrimaryText, null, () => ShowSemesterDialog(null)));
-                empty.Child = es;
-                _semestersPanel.Children.Add(empty);
-                return;
-            }
-
-            string q = (_searchQuery ?? "").Trim().ToLowerInvariant();
-            bool filtering = !string.IsNullOrEmpty(q) || _catFilter != "ALL";
-
-            foreach (var sem in visibleSems)
-            {
-                var semCourses = v.courses.Where(c => c.semesterId == sem.id).ToList();
-                var semFiles = v.files.Where(f => f.semesterId == sem.id).ToList();
-                var semBox = new Border
-                {
-                    Background = _pal.BgCard, BorderBrush = _pal.Border, BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(14), Padding = new Thickness(16), Margin = new Thickness(0, 0, 0, 16)
-                };
-                var sbStack = new StackPanel();
-
-                // Semester top row
-                var stRow = new Grid { Margin = new Thickness(0, 0, 0, 12) };
-                stRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                stRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-                var badges = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-                badges.Children.Add(MakeChip(sem.term, _pal.BgInput, _pal.TextPrimary, _pal.BorderStrong, true));
-                badges.Children.Add(MakeChip(sem.year.ToString(), _pal.BgCard, _pal.TextPrimary, _pal.Border, false));
-                badges.Children.Add(MakeChip((string.IsNullOrEmpty(sem.label) ? "" : sem.label + " · ") + semCourses.Count + " courses", _pal.BgBadgeBlue, _pal.AccentBlue, null, false));
-                stRow.Children.Add(badges);
-
-                var sActs = new StackPanel { Orientation = Orientation.Horizontal };
-                SemesterItem capturedSem = sem;
-                var editSem = MakeRoundedButton("Edit", _pal.BgInput, _pal.TextSecondary, _pal.Border, () => ShowSemesterDialog(capturedSem), 10, 28);
-                editSem.Margin = new Thickness(0, 0, 6, 0);
-                sActs.Children.Add(editSem);
-                sActs.Children.Add(MakeRoundedButton("Delete", _pal.DangerBg, _pal.Danger, _pal.DangerBorder, () =>
-                {
-                    if (MessageBox.Show("Delete " + capturedSem.term + " " + capturedSem.year + " and all courses/files inside it?", "Confirm Delete", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
-                        _store.DeleteSemester(capturedSem.id);
-                }, 10, 28));
-                Grid.SetColumn(sActs, 1);
-                stRow.Children.Add(sActs);
-                sbStack.Children.Add(stRow);
-
-                // Courses
-                foreach (var crs in semCourses)
-                {
-                    var allCrsFiles = semFiles.Where(f => f.courseId == crs.id).ToList();
-                    var visFiles = allCrsFiles.Where(f =>
-                    {
-                        if (_catFilter != "ALL" && f.category != _catFilter) return false;
-                        if (!string.IsNullOrEmpty(q))
-                        {
-                            string hay = ((f.title ?? "") + " " + (f.originalName ?? "") + " " + (f.notes ?? "") + " " + (f.category ?? "") + " " + crs.code + " " + crs.title).ToLowerInvariant();
-                            if (!hay.Contains(q)) return false;
-                        }
-                        return true;
-                    }).ToList();
-
-                    bool crsMatches = string.IsNullOrEmpty(q) || (crs.code + " " + crs.title + " " + crs.faculty).ToLowerInvariant().Contains(q);
-                    if (filtering && visFiles.Count == 0 && (!crsMatches || _catFilter != "ALL")) continue;
-
-                    bool expanded = filtering || _expandedCourses.Contains(crs.id);
-                    CourseItem capturedCrs = crs;
-
-                    var crsBorder = new Border
-                    {
-                        BorderBrush = expanded ? _pal.BorderStrong : _pal.Border,
-                        BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(11),
-                        Background = _pal.BgCard, Margin = new Thickness(0, 0, 0, 9), ClipToBounds = true
-                    };
-                    var crsStack = new StackPanel();
-
-                    // Course header row
-                    var cHeader = new Border { Background = _pal.BgCardSubtle, Padding = new Thickness(12, 9, 10, 9), Cursor = Cursors.Hand };
-                    cHeader.MouseLeftButtonUp += (s, e) =>
-                    {
-                        if (_expandedCourses.Contains(capturedCrs.id)) _expandedCourses.Remove(capturedCrs.id);
-                        else _expandedCourses.Add(capturedCrs.id);
-                        RefreshData();
-                    };
-
-                    var cg = new Grid();
-                    cg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                    cg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(60) });
-                    cg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-                    var cmLeft = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-                    cmLeft.Children.Add(new TextBlock { Text = expanded ? "▾" : "▸", Foreground = _pal.TextMuted, FontSize = 12, Width = 16, VerticalAlignment = VerticalAlignment.Center });
-                    cmLeft.Children.Add(MakeChip(crs.code, _pal.BgBadgeBlue, _pal.AccentBlue, null, true));
-                    var ctWrap = new StackPanel { Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-                    ctWrap.Children.Add(new TextBlock { Text = crs.title, FontWeight = FontWeights.Bold, FontSize = 13, Foreground = _pal.TextPrimary });
-                    string subLine = (crs.credits > 0 ? crs.credits + " CR" : "") + (string.IsNullOrEmpty(crs.section) ? "" : " · " + crs.section) + (string.IsNullOrEmpty(crs.faculty) ? "" : " · " + crs.faculty);
-                    if (!string.IsNullOrEmpty(subLine)) ctWrap.Children.Add(new TextBlock { Text = subLine.Trim(' ', '·'), FontSize = 11, Foreground = _pal.TextMuted });
-                    cmLeft.Children.Add(ctWrap);
-                    cg.Children.Add(cmLeft);
-
-                    var fileCountTb = new TextBlock { Text = allCrsFiles.Count + " file(s)", FontSize = 11.5, Foreground = _pal.TextSecondary, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
-                    Grid.SetColumn(fileCountTb, 1);
-                    cg.Children.Add(fileCountTb);
-
-                    var cActs = new StackPanel { Orientation = Orientation.Horizontal };
-                    var upCrsBtn = MakeRoundedButton("+ File", _pal.BgBadgeBlue, _pal.AccentBlue, null, () => ShowUploadDialog(capturedSem.id, capturedCrs.id, null), 9, 26);
-                    upCrsBtn.Margin = new Thickness(0, 0, 5, 0);
-                    cActs.Children.Add(upCrsBtn);
-                    var edCrsBtn = MakeRoundedButton("Edit", _pal.BgCard, _pal.TextSecondary, _pal.Border, () => ShowCourseDialog(capturedCrs, capturedSem.id), 9, 26);
-                    edCrsBtn.Margin = new Thickness(0, 0, 5, 0);
-                    cActs.Children.Add(edCrsBtn);
-                    var delCrsBtn = MakeRoundedButton("×", _pal.DangerBg, _pal.Danger, _pal.DangerBorder, () =>
-                    {
-                        if (MessageBox.Show("Delete course " + capturedCrs.code + " and all its uploaded files?", "Confirm Delete", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
-                            _store.DeleteCourse(capturedCrs.id);
-                    }, 9, 26);
-                    cActs.Children.Add(delCrsBtn);
-                    Grid.SetColumn(cActs, 2);
-                    cg.Children.Add(cActs);
-
-                    cHeader.Child = cg;
-                    crsStack.Children.Add(cHeader);
-
-                    // Files list
-                    if (expanded)
-                    {
-                        var filesWrap = new Border { BorderBrush = _pal.Border, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(8, 6, 8, 6), Background = _pal.BgCard };
-                        var fs = new StackPanel();
-                        if (visFiles.Count == 0)
-                        {
-                            fs.Children.Add(new TextBlock
-                            {
-                                Text = filtering ? "No matching files." : "No files yet — click + File or drag & drop files here.",
-                                FontSize = 12, Foreground = _pal.TextMuted, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 8)
-                            });
-                        }
-                        else
-                        {
-                            foreach (var f in visFiles)
-                            {
-                                FileItem capturedFile = f;
-                                var fRow = new Border { Padding = new Thickness(8, 7, 6, 7), CornerRadius = new CornerRadius(8), Background = Brushes.Transparent };
-                                fRow.MouseEnter += (s, e) => { fRow.Background = _pal.BgCardSubtle; };
-                                fRow.MouseLeave += (s, e) => { fRow.Background = Brushes.Transparent; };
-
-                                var fg = new Grid();
-                                fg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                                fg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
-                                fg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(70) });
-                                fg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-                                var fl = new StackPanel { Orientation = Orientation.Horizontal, Cursor = Cursors.Hand };
-                                fl.MouseLeftButtonUp += (s, e) => OpenFileNative(capturedFile);
-                                string ext = (System.IO.Path.GetExtension(f.originalName ?? "") ?? "").TrimStart('.').ToUpperInvariant();
-                                if (ext.Length > 4) ext = ext.Substring(0, 4);
-                                fl.Children.Add(new Border
-                                {
-                                    Width = 34, Height = 30, CornerRadius = new CornerRadius(7),
-                                    Background = ext == "PDF" ? _pal.DangerBg : _pal.BgBadgeBlue,
-                                    Margin = new Thickness(0, 0, 9, 0),
-                                    Child = new TextBlock { Text = string.IsNullOrEmpty(ext) ? "FILE" : ext, FontSize = 9, FontWeight = FontWeights.ExtraBold, Foreground = ext == "PDF" ? _pal.Danger : _pal.AccentBlue, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
-                                });
-                                var fm = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-                                fm.Children.Add(new TextBlock { Text = (f.pinned ? "★ " : "") + (string.IsNullOrEmpty(f.title) ? f.originalName : f.title), FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = _pal.TextPrimary });
-                                fm.Children.Add(new TextBlock { Text = f.originalName + (string.IsNullOrEmpty(f.notes) ? "" : " · " + f.notes), FontSize = 11, Foreground = _pal.TextMuted });
-                                fl.Children.Add(fm);
-                                fg.Children.Add(fl);
-
-                                var catLbl = new TextBlock { Text = f.category, FontSize = 11, Foreground = _pal.TextSecondary, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
-                                Grid.SetColumn(catLbl, 1); fg.Children.Add(catLbl);
-
-                                var szLbl = new TextBlock { Text = VaultConstants.FormatBytes(f.size), FontSize = 11, Foreground = _pal.TextMuted, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 8, 0) };
-                                Grid.SetColumn(szLbl, 2); fg.Children.Add(szLbl);
-
-                                var fActs = new StackPanel { Orientation = Orientation.Horizontal };
-                                var pinBtn = MakeRoundedButton(f.pinned ? "★" : "☆", f.pinned ? _pal.BgPillPeach : _pal.BgCard, f.pinned ? _pal.AccentPeachText : _pal.TextMuted, f.pinned ? _pal.BorderPeach : _pal.Border, () =>
-                                {
-                                    _store.UpdateFile(capturedFile.id, null, null, null, null, null, null, !capturedFile.pinned);
-                                }, 7, 25);
-                                pinBtn.Margin = new Thickness(0, 0, 4, 0);
-                                fActs.Children.Add(pinBtn);
-
-                                var opBtn = MakeRoundedButton("Open", _pal.BgCard, _pal.TextPrimary, _pal.Border, () => OpenFileNative(capturedFile), 8, 25);
-                                opBtn.Margin = new Thickness(0, 0, 4, 0);
-                                fActs.Children.Add(opBtn);
-
-                                var rvBtn = MakeRoundedButton("Folder", _pal.BgCard, _pal.TextSecondary, _pal.Border, () => RevealFileNative(capturedFile), 7, 25);
-                                rvBtn.Margin = new Thickness(0, 0, 4, 0);
-                                fActs.Children.Add(rvBtn);
-
-                                var edBtn = MakeRoundedButton("Edit", _pal.BgCard, _pal.TextSecondary, _pal.Border, () => ShowEditFileDialog(capturedFile), 8, 25);
-                                edBtn.Margin = new Thickness(0, 0, 4, 0);
-                                fActs.Children.Add(edBtn);
-
-                                var dlBtn = MakeRoundedButton("Del", _pal.DangerBg, _pal.Danger, _pal.DangerBorder, () =>
-                                {
-                                    if (MessageBox.Show("Permanently delete \"" + capturedFile.originalName + "\" from disk?", "Confirm Delete", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
-                                        _store.DeleteFile(capturedFile.id);
-                                }, 8, 25);
-                                fActs.Children.Add(dlBtn);
-                                Grid.SetColumn(fActs, 3);
-                                fg.Children.Add(fActs);
-
-                                fRow.Child = fg;
-                                fs.Children.Add(fRow);
-                            }
-                        }
-                        filesWrap.Child = fs;
-                        crsStack.Children.Add(filesWrap);
-                    }
-
-                    crsBorder.Child = crsStack;
-                    sbStack.Children.Add(crsBorder);
-                }
-
-                // Centered action buttons (matches screenshot!)
-                var centerBtns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 8) };
-                var addCrsBtn = MakeRoundedButton("+ Add course", _pal.BgCard, _pal.TextPrimary, _pal.BorderStrong, () => ShowCourseDialog(null, capturedSem.id), 16, 32);
-                addCrsBtn.Margin = new Thickness(0, 0, 10, 0);
-                centerBtns.Children.Add(addCrsBtn);
-                centerBtns.Children.Add(MakeRoundedButton("+ Upload material", _pal.BgPillPeach, _pal.AccentPeachText, _pal.BorderPeach, () => ShowUploadDialog(capturedSem.id, null, null), 16, 32));
-                sbStack.Children.Add(centerBtns);
-
-                // Bottom metrics bar
-                var metrics = new Border { BorderBrush = _pal.Border, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 10, 0, 0), Margin = new Thickness(0, 4, 0, 0) };
-                var mg = new Grid();
-                for (int i = 0; i < 4; i++) mg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                long semBytes = semFiles.Sum(f => f.size);
-                AddMetric(mg, 0, "Courses", semCourses.Count.ToString(), false);
-                AddMetric(mg, 1, "Total Files", semFiles.Count.ToString(), false);
-                AddMetric(mg, 2, "Slides & Notes", semFiles.Count(f => f.category == "Lecture Slides" || f.category == "Notes").ToString(), false);
-                AddMetric(mg, 3, "Storage Used", VaultConstants.FormatBytes(semBytes), true);
-                metrics.Child = mg;
-                sbStack.Children.Add(metrics);
-
-                semBox.Child = sbStack;
-                _semestersPanel.Children.Add(semBox);
-            }
+            syncCard.Child = syStack;
+            Grid.SetColumn(syncCard, 2);
+            lower.Children.Add(syncCard);
+            _contentHost.Children.Add(lower);
         }
 
-        private void AddMetric(Grid g, int col, string label, string val, bool accent)
+        private void RenderCourseDetailView(VaultData v, string q)
         {
-            var sp = new StackPanel();
-            sp.Children.Add(new TextBlock { Text = label, FontSize = 11, Foreground = _pal.TextMuted });
-            sp.Children.Add(new TextBlock { Text = val, FontSize = 14, FontWeight = FontWeights.Bold, Foreground = accent ? _pal.AccentBlue : _pal.TextPrimary });
-            Grid.SetColumn(sp, col);
-            g.Children.Add(sp);
+            var crs = _activeCourseId != null ? v.courses.FirstOrDefault(c => c.id == _activeCourseId) : null;
+            var sem = crs != null ? v.semesters.FirstOrDefault(s => s.id == crs.semesterId) : null;
+            var baseFiles = crs != null ? v.files.Where(f => f.courseId == crs.id).ToList() : (_semFilter == "ALL" ? v.files : v.files.Where(f => f.semesterId == _semFilter).ToList());
+            var visFiles = baseFiles.Where(f =>
+            {
+                if (_catFilter != "ALL" && f.category != _catFilter) return false;
+                if (!string.IsNullOrEmpty(q))
+                {
+                    var fc = v.courses.FirstOrDefault(x => x.id == f.courseId);
+                    string hay = ((f.title ?? "") + " " + (f.originalName ?? "") + " " + (f.notes ?? "") + " " + (f.category ?? "") + " " + (fc != null ? fc.code + " " + fc.title : "")).ToLowerInvariant();
+                    if (!hay.Contains(q)) return false;
+                }
+                return true;
+            }).ToList();
+
+            var shell = MakeCard(new Thickness(22));
+            var st = new StackPanel();
+
+            var top = new Grid { Margin = new Thickness(0, 0, 0, 14) };
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var tl = new StackPanel();
+            var back = MakeRoundedButton("← Back to Courses", _pal.BgInput, _pal.TextPrimary, _pal.Border, () =>
+            {
+                _activeCourseId = null;
+                if (!string.IsNullOrEmpty(_searchQuery)) { _searchQuery = ""; _suppressFilterEvents = true; _searchBox.Text = ""; _suppressFilterEvents = false; }
+                RefreshData();
+            }, 12, 30);
+            back.HorizontalAlignment = HorizontalAlignment.Left;
+            back.Margin = new Thickness(0, 0, 0, 10);
+            tl.Children.Add(back);
+            tl.Children.Add(new TextBlock
+            {
+                Text = crs != null ? crs.code + " — " + crs.title : "Search results for \"" + _searchQuery.Trim() + "\"",
+                FontSize = 21, FontWeight = FontWeights.ExtraBold, Foreground = _pal.TextPrimary
+            });
+            string meta = crs != null
+                ? (sem != null ? sem.term + " " + sem.year : "") + (crs.credits > 0 ? " · " + crs.credits + " CR" : "") + (string.IsNullOrEmpty(crs.section) ? "" : " · Sec " + crs.section) + (string.IsNullOrEmpty(crs.faculty) ? "" : " · " + crs.faculty) + " · " + visFiles.Count + " files · " + VaultConstants.FormatBytes(visFiles.Sum(f => f.size))
+                : visFiles.Count + " matching files · " + VaultConstants.FormatBytes(visFiles.Sum(f => f.size));
+            tl.Children.Add(new TextBlock { Text = meta, FontSize = 12.5, Foreground = _pal.TextSecondary, Margin = new Thickness(0, 3, 0, 0) });
+            top.Children.Add(tl);
+
+            if (crs != null)
+            {
+                CourseItem cc = crs;
+                var tr = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom };
+                var uBtn = MakeRoundedButton("+ Upload Files", _pal.AccentPrimary, _pal.AccentPrimaryText, null, () => ShowUploadDialog(cc.semesterId, cc.id, null), 14, 34);
+                uBtn.Margin = new Thickness(0, 0, 7, 0); tr.Children.Add(uBtn);
+                var eBtn = MakeRoundedButton("Edit Course", _pal.BgInput, _pal.TextPrimary, _pal.BorderStrong, () => ShowCourseDialog(cc, cc.semesterId), 12, 34);
+                eBtn.Margin = new Thickness(0, 0, 7, 0); tr.Children.Add(eBtn);
+                tr.Children.Add(MakeRoundedButton("Delete", _pal.DangerBg, _pal.Danger, _pal.DangerBorder, () =>
+                {
+                    if (MessageBox.Show("Delete " + cc.code + " and all uploaded files?", "Confirm Delete", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
+                    {
+                        _store.DeleteCourse(cc.id);
+                        _activeCourseId = null;
+                    }
+                }, 12, 34));
+                Grid.SetColumn(tr, 1);
+                top.Children.Add(tr);
+            }
+            st.Children.Add(top);
+
+            st.Children.Add(new Border { Height = 1, Background = _pal.Border, Margin = new Thickness(0, 0, 0, 12) });
+
+            // Category filter pills
+            var pills = new WrapPanel { Margin = new Thickness(0, 0, 0, 14) };
+            Action<string, string> addCatPill = (val, lbl) =>
+            {
+                bool act = _catFilter == val;
+                string cv = val;
+                var p = MakeRoundedButton(lbl, act ? _pal.AccentPrimary : _pal.BgCardSubtle, act ? _pal.AccentPrimaryText : _pal.TextSecondary, act ? null : _pal.Border, () =>
+                {
+                    _catFilter = cv;
+                    _suppressFilterEvents = true;
+                    _catFilterCombo.SelectedItem = cv;
+                    _suppressFilterEvents = false;
+                    RefreshData();
+                }, 11, 28);
+                p.CornerRadius = new CornerRadius(99);
+                p.Margin = new Thickness(0, 0, 6, 6);
+                pills.Children.Add(p);
+            };
+            addCatPill("ALL", "All (" + baseFiles.Count + ")");
+            foreach (var cat in VaultConstants.Categories)
+            {
+                int cnt = baseFiles.Count(f => f.category == cat);
+                if (cnt > 0) addCatPill(cat, cat + " (" + cnt + ")");
+            }
+            st.Children.Add(pills);
+
+            if (visFiles.Count == 0)
+            {
+                st.Children.Add(new Border
+                {
+                    Background = _pal.BgCardSubtle, BorderBrush = _pal.BorderStrong, BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(12), Padding = new Thickness(28),
+                    Child = new TextBlock { Text = "No files found — click + Upload Files or drag & drop files onto this window.", FontSize = 13, Foreground = _pal.TextMuted, HorizontalAlignment = HorizontalAlignment.Center }
+                });
+            }
+            else
+            {
+                foreach (var f in visFiles)
+                {
+                    FileItem cf = f;
+                    var row = new Border
+                    {
+                        Background = _pal.BgCardSubtle, BorderBrush = _pal.Border, BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(11), Padding = new Thickness(12, 9, 10, 9), Margin = new Thickness(0, 0, 0, 7)
+                    };
+                    var rg = new Grid();
+                    rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(116) });
+                    rg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(76) });
+                    rg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                    var fl = new StackPanel { Orientation = Orientation.Horizontal, Cursor = Cursors.Hand };
+                    fl.MouseLeftButtonUp += (s, e) => OpenFileNative(cf);
+                    string ext = (System.IO.Path.GetExtension(f.originalName ?? "") ?? "").TrimStart('.').ToUpperInvariant();
+                    if (ext.Length > 4) ext = ext.Substring(0, 4);
+                    fl.Children.Add(new Border
+                    {
+                        Width = 36, Height = 32, CornerRadius = new CornerRadius(8),
+                        Background = ext == "PDF" ? _pal.DangerBg : _pal.BgBadgeBlue,
+                        Margin = new Thickness(0, 0, 10, 0),
+                        Child = new TextBlock { Text = string.IsNullOrEmpty(ext) ? "FILE" : ext, FontSize = 9.5, FontWeight = FontWeights.ExtraBold, Foreground = ext == "PDF" ? _pal.Danger : _pal.AccentBlue, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+                    });
+                    var fm = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                    fm.Children.Add(new TextBlock { Text = (f.pinned ? "★ " : "") + (string.IsNullOrEmpty(f.title) ? f.originalName : f.title), FontSize = 13, FontWeight = FontWeights.Bold, Foreground = _pal.TextPrimary });
+                    fm.Children.Add(new TextBlock { Text = f.originalName + (string.IsNullOrEmpty(f.notes) ? "" : " · " + f.notes), FontSize = 11, Foreground = _pal.TextMuted });
+                    fl.Children.Add(fm);
+                    rg.Children.Add(fl);
+
+                    var catBadge = MakeChip(f.category, _pal.BgPill, _pal.TextSecondary, null, false);
+                    catBadge.HorizontalAlignment = HorizontalAlignment.Center;
+                    Grid.SetColumn(catBadge, 1); rg.Children.Add(catBadge);
+
+                    var sz = new TextBlock { Text = VaultConstants.FormatBytes(f.size), FontSize = 11.5, Foreground = _pal.TextMuted, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 10, 0) };
+                    Grid.SetColumn(sz, 2); rg.Children.Add(sz);
+
+                    var acts = new StackPanel { Orientation = Orientation.Horizontal };
+                    var pBtn = MakeRoundedButton(f.pinned ? "★" : "☆", f.pinned ? _pal.BgPillPeach : _pal.BgCard, f.pinned ? _pal.AccentPeachText : _pal.TextMuted, f.pinned ? _pal.BorderPeach : _pal.Border, () => _store.UpdateFile(cf.id, null, null, null, null, null, null, !cf.pinned), 8, 27);
+                    pBtn.Margin = new Thickness(0, 0, 4, 0); acts.Children.Add(pBtn);
+                    var oBtn = MakeRoundedButton("Open", _pal.BgCard, _pal.TextPrimary, _pal.Border, () => OpenFileNative(cf), 9, 27);
+                    oBtn.Margin = new Thickness(0, 0, 4, 0); acts.Children.Add(oBtn);
+                    var rvBtn = MakeRoundedButton("Folder", _pal.BgCard, _pal.TextSecondary, _pal.Border, () => RevealFileNative(cf), 8, 27);
+                    rvBtn.Margin = new Thickness(0, 0, 4, 0); acts.Children.Add(rvBtn);
+                    var edBtn = MakeRoundedButton("Edit", _pal.BgCard, _pal.TextSecondary, _pal.Border, () => ShowEditFileDialog(cf), 9, 27);
+                    edBtn.Margin = new Thickness(0, 0, 4, 0); acts.Children.Add(edBtn);
+                    acts.Children.Add(MakeRoundedButton("Del", _pal.DangerBg, _pal.Danger, _pal.DangerBorder, () =>
+                    {
+                        if (MessageBox.Show("Permanently delete \"" + cf.originalName + "\" from disk?", "Confirm Delete", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
+                            _store.DeleteFile(cf.id);
+                    }, 9, 27));
+                    Grid.SetColumn(acts, 3); rg.Children.Add(acts);
+
+                    row.Child = rg;
+                    st.Children.Add(row);
+                }
+            }
+
+            shell.Child = st;
+            _contentHost.Children.Add(shell);
         }
 
         private Border MakeChip(string text, Brush bg, Brush fg, Brush border, bool bold)
@@ -2138,7 +2076,7 @@ namespace EWUVaultApp
                 Padding = new Thickness(9, 3, 9, 3),
                 Margin = new Thickness(0, 0, 6, 0),
                 VerticalAlignment = VerticalAlignment.Center,
-                Child = new TextBlock { Text = text, FontSize = 11.5, FontWeight = bold ? FontWeights.Bold : FontWeights.SemiBold, Foreground = fg }
+                Child = new TextBlock { Text = text, FontSize = 11.2, FontWeight = bold ? FontWeights.Bold : FontWeights.SemiBold, Foreground = fg }
             };
         }
 

@@ -21,16 +21,16 @@
   </script>
 </head>
 <body>
-  <!-- Sticky Top Navigation (exact EWU Grade Companion layout) -->
+  <!-- Top Navbar -->
   <header class="topbar">
     <div class="topbar-inner">
       <a class="brand" href="#top" id="brandHome" title="EWU Vault Home">
         <div class="brand-mark">
-          <img src="web/assets/ewu-vault.svg" alt="EWU Vault" width="40" height="40" />
+          <img src="web/assets/ewu-vault.svg" alt="EWU Vault" width="38" height="38" />
         </div>
         <div class="brand-text">
           <span class="brand-title">EWU Vault</span>
-          <span class="brand-subtitle">East West University &middot; Course materials</span>
+          <span class="brand-subtitle">East West University &middot; Course Archive</span>
         </div>
       </a>
 
@@ -41,7 +41,7 @@
         </div>
 
         <button class="icon-circle-btn" id="themeToggleBtn" type="button" aria-label="Toggle dark mode" title="Toggle light / dark theme">
-          <svg class="theme-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="8.5" />
             <path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" />
           </svg>
@@ -55,184 +55,116 @@
     </div>
   </header>
 
-  <!-- Hero Banner -->
+  <!-- Compact Hero Banner + Floating Bento KPI Strip -->
   <section class="hero" id="top">
     <div class="hero-overlay"></div>
     <div class="hero-inner">
-      <div class="hero-eyebrow">
-        <span class="eyebrow-dot"></span>
-        <span>YOUR ACADEMIC ARCHIVE</span>
+      <div class="hero-content">
+        <div class="hero-eyebrow">
+          <span class="eyebrow-dot"></span>
+          <span>SEMESTER-WISE ACADEMIC ARCHIVE</span>
+          <span class="hero-ro-tag">
+            <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+            </svg>
+            View only
+          </span>
+        </div>
+        <h1 class="hero-title">Course materials, <span class="hero-accent">organized.</span></h1>
+        <p class="hero-subtitle">
+          Pick a semester tab, open a course card, and preview or download slides, notes, labs, and past papers instantly.
+        </p>
       </div>
-      <h1 class="hero-title">Course materials, <span class="hero-accent">at a glance.</span></h1>
-      <p class="hero-subtitle">
-        Browse, preview, and download lecture slides, notes, lab manuals, and past questions organized semester by semester.
-      </p>
+
+      <div class="hero-kpi-grid" id="heroKpiGrid">
+        <!-- Populated by JS -->
+      </div>
     </div>
   </section>
 
-  <!-- Main Two-Column Dashboard -->
-  <main class="dashboard">
-    <div class="dashboard-grid">
-      <!-- Left Primary Column -->
-      <div class="main-col">
-
-        <!-- Card 1: Search & Filter -->
-        <section class="card">
-          <div class="card-header-inline">
-            <div class="section-icon-badge">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="11" cy="11" r="7" />
-                <line x1="20" y1="20" x2="16.2" y2="16.2" />
-              </svg>
-            </div>
-            <h2 class="card-title-sm">Find materials</h2>
-            <button class="link-reset" id="clearFiltersBtn" type="button" hidden>Clear filters</button>
-          </div>
-
-          <div class="field-grid-2">
-            <div class="field-group">
-              <label for="searchInput">Search across archive</label>
-              <div class="input-with-icon">
-                <input
-                  id="searchInput"
-                  type="text"
-                  class="input-control"
-                  placeholder="e.g., CSE103, midterm, recursion, notes..."
-                  autocomplete="off"
-                />
-              </div>
-              <span class="field-hint">Searches titles, filenames, course codes, and notes</span>
-            </div>
-
-            <div class="field-group">
-              <label for="categoryFilterSelect">Category filter</label>
-              <select id="categoryFilterSelect" class="input-control select-control">
-                <option value="ALL">All categories</option>
-                <option value="Lecture Slides">Lecture Slides</option>
-                <option value="Notes">Notes</option>
-                <option value="Lab Manual">Lab Manual</option>
-                <option value="Assignment">Assignment</option>
-                <option value="Past Questions">Past Questions</option>
-                <option value="Textbook / PDF">Textbook / PDF</option>
-                <option value="Other">Other</option>
-              </select>
-              <span class="field-hint">Filter every semester below by material type</span>
-            </div>
-          </div>
-        </section>
-
-        <!-- Card 2: Semesters & Courses (Read-only browse) -->
-        <section class="card">
-          <div class="card-header-split">
-            <div>
-              <div class="eyebrow-row">
-                <div class="section-icon-badge badge-peach">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-                    <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-                  </svg>
-                </div>
-                <span class="eyebrow-text">SEMESTER ARCHIVE</span>
-              </div>
-              <h2 class="card-title-lg">Browse semesters and courses</h2>
-            </div>
-
-            <span class="readonly-badge" title="Uploads and edits are only available from the owner's PC app">
-              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-              </svg>
-              <span>View only</span>
-            </span>
-          </div>
-
-          <div id="semestersContainer" class="semesters-stack">
-            <!-- Dynamically rendered semester blocks -->
-          </div>
-
-          <p class="card-footnote">
-            This web portal is <strong>read-only</strong>. Visitors can browse, preview, and download materials freely. Uploads and edits sync automatically from the owner&rsquo;s desktop app.
-          </p>
-        </section>
-
-        <!-- Card 3: Semester Snapshot / Recent Materials -->
-        <section class="card">
-          <div class="card-header-split compact-header">
-            <div class="card-header-inline">
-              <span class="snapshot-dot"></span>
-              <h2 class="card-title-sm">Your archive snapshot</h2>
-            </div>
-            <span class="pill-subtle" id="snapshotUpdatedLabel">Ready</span>
-          </div>
-
-          <div class="snapshot-stats" id="snapshotStats"></div>
-          <div class="recent-list" id="recentFilesList"></div>
-        </section>
-
+  <!-- Main Bento Workspace -->
+  <main class="workspace">
+    <!-- Sticky Semester Tabs + Controls Toolbar -->
+    <div class="toolbar-shell">
+      <div class="semester-tabs" id="semesterTabs" role="tablist" aria-label="Semesters">
+        <!-- Populated by JS -->
       </div>
 
-      <!-- Right Sticky Sidebar Card -->
-      <aside class="side-col">
-        <div class="card sidebar-card">
-          <div class="card-header-inline">
-            <div class="section-icon-badge">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3" y="4" width="18" height="16" rx="2" />
-                <line x1="3" y1="10" x2="21" y2="10" />
-                <line x1="9" y1="4" x2="9" y2="20" />
-              </svg>
-            </div>
-            <h2 class="card-title-sm sidebar-title">EWU Vault Overview</h2>
-          </div>
-
-          <div class="field-group sidebar-select-group">
-            <label class="micro-label" for="sidebarSemesterSelect">ACTIVE SEMESTER</label>
-            <select id="sidebarSemesterSelect" class="input-control select-control">
-              <option value="ALL">All Semesters</option>
-            </select>
-          </div>
-
-          <div class="summary-table-wrap">
-            <table class="summary-table">
-              <thead>
-                <tr>
-                  <th>CATEGORY</th>
-                  <th class="col-center">FILES</th>
-                  <th class="col-right">SIZE</th>
-                </tr>
-              </thead>
-              <tbody id="categorySummaryBody"></tbody>
-            </table>
-          </div>
-
-          <div class="storage-block">
-            <div class="storage-meta">
-              <span>Archive size</span>
-              <strong id="sidebarTotalSize">0 KB</strong>
-            </div>
-            <div class="storage-bar-track">
-              <div class="storage-bar-fill" id="storageBarFill" style="width: 4%"></div>
-            </div>
-            <p class="sidebar-caption" id="sidebarTotalsText">
-              0 semesters &middot; 0 courses &middot; 0 materials available.
-            </p>
-          </div>
-
-          <div class="sidebar-actions">
-            <a class="btn-soft-link" href="https://www.ewubd.edu/" target="_blank" rel="noopener">
-              <span>EWU website</span>
-              <span aria-hidden="true">&#8599;</span>
-            </a>
-          </div>
+      <div class="toolbar-controls">
+        <div class="search-wrap">
+          <svg class="search-ico" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="7" />
+            <line x1="20" y1="20" x2="16.2" y2="16.2" />
+          </svg>
+          <input id="searchInput" type="text" class="search-input" placeholder="Search courses or files..." autocomplete="off" />
+          <button id="clearSearchBtn" class="search-clear" type="button" aria-label="Clear search" hidden>&times;</button>
         </div>
-      </aside>
+
+        <select id="categoryFilterSelect" class="toolbar-select" aria-label="Filter by category">
+          <option value="ALL">All types</option>
+          <option value="Lecture Slides">Lecture Slides</option>
+          <option value="Notes">Notes</option>
+          <option value="Lab Manual">Lab Manual</option>
+          <option value="Assignment">Assignment</option>
+          <option value="Past Questions">Past Questions</option>
+          <option value="Textbook / PDF">Textbook / PDF</option>
+          <option value="Other">Other</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Active Course Detail View (shown when user clicks a course card or searches) -->
+    <section id="courseDetailSection" class="detail-shell" hidden></section>
+
+    <!-- Bento Overview Grid (Courses + Categories + Recent + Pinned) -->
+    <div id="overviewSection" class="overview-stack">
+      <!-- Course Cards Bento Grid -->
+      <section class="bento-section">
+        <div class="section-head">
+          <div>
+            <span class="micro-label" id="coursesEyebrow">ALL SEMESTERS</span>
+            <h2 class="section-title" id="coursesHeading">Courses</h2>
+          </div>
+          <span class="count-pill" id="coursesCountPill">0 courses</span>
+        </div>
+        <div class="course-bento-grid" id="courseBentoGrid"></div>
+      </section>
+
+      <!-- Lower Bento Row: Categories + Pinned / Recent -->
+      <section class="lower-bento-grid">
+        <div class="bento-card">
+          <div class="bento-card-head">
+            <div>
+              <span class="micro-label">BREAKDOWN</span>
+              <h3 class="bento-card-title">Materials by type</h3>
+            </div>
+            <button id="resetCatBtn" class="text-link-btn" type="button" hidden>Reset</button>
+          </div>
+          <div class="category-tiles" id="categoryTiles"></div>
+        </div>
+
+        <div class="bento-card">
+          <div class="bento-card-head">
+            <div>
+              <span class="micro-label" id="sideListEyebrow">RECENTLY ADDED</span>
+              <h3 class="bento-card-title" id="sideListTitle">Latest uploads</h3>
+            </div>
+            <div class="mini-tabs">
+              <button class="mini-tab active" data-side="recent" type="button">Recent</button>
+              <button class="mini-tab" data-side="pinned" type="button">Pinned</button>
+            </div>
+          </div>
+          <div class="compact-file-list" id="sideFileList"></div>
+        </div>
+      </section>
     </div>
   </main>
 
   <footer class="footer">
     <div class="footer-inner">
-      <span>EWU Vault &middot; Read-only semester materials portal</span>
-      <span id="serverModeLabel">View &amp; download only</span>
+      <span>EWU Vault &middot; Read-only course materials archive</span>
+      <span id="serverModeLabel">Synced automatically from desktop app</span>
     </div>
   </footer>
 
@@ -245,7 +177,14 @@
           <h3 class="modal-title" id="previewTitle">File Preview</h3>
         </div>
         <div class="preview-header-actions">
-          <a class="btn-primary-sm" id="previewDownloadBtn" href="#" download>Download</a>
+          <a class="btn-primary-sm" id="previewDownloadBtn" href="#" download>
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            <span>Download</span>
+          </a>
           <button class="icon-close-btn" id="previewCloseBtn" type="button" aria-label="Close">&times;</button>
         </div>
       </div>
@@ -253,7 +192,7 @@
     </div>
   </div>
 
-  <!-- Toast Container -->
+  <!-- Toast Stack -->
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
   <script src="web/app.js"></script>

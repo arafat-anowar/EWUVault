@@ -1,7 +1,6 @@
 /* ==========================================================================
-   EWU Vault — Read-Only Public Frontend SPA
-   Visitors can browse, search, filter, preview, and download materials only.
-   Uploads, edits, and deletes are performed exclusively via EWUVault.exe.
+   EWU Vault — Style B: Modern Tabs & Bento Dashboard (Read-Only SPA)
+   Works seamlessly on GitHub Pages (static ./data/) and local server (/api/).
    ========================================================================== */
 
 (function () {
@@ -18,19 +17,17 @@
   ];
 
   const TERM_ORDER = { Fall: 3, Summer: 2, Spring: 1 };
+  const TONES = ['blue', 'peach', 'teal', 'violet'];
+  const IS_LOCAL = ['127.0.0.1', 'localhost'].includes(window.location.hostname);
 
   const state = {
-    vault: {
-      version: 1,
-      updatedAt: null,
-      semesters: [],
-      courses: [],
-      files: []
-    },
-    search: '',
+    vault: { version: 1, updatedAt: null, semesters: [], courses: [], files: [] },
+    activeSemester: 'ALL',
+    activeCourseId: null,
     categoryFilter: 'ALL',
-    sidebarSemester: 'ALL',
-    expandedCourses: new Set(),
+    search: '',
+    fileView: 'grid', // 'grid' | 'list'
+    sideTab: 'recent', // 'recent' | 'pinned'
     connected: false
   };
 
@@ -80,6 +77,13 @@
     return '';
   }
 
+  function toneForCode(code) {
+    let sum = 0;
+    const s = String(code || '');
+    for (let i = 0; i < s.length; i++) sum += s.charCodeAt(i);
+    return TONES[sum % TONES.length];
+  }
+
   function sortedSemesters() {
     return [...state.vault.semesters].sort((a, b) => {
       if ((b.year || 0) !== (a.year || 0)) return (b.year || 0) - (a.year || 0);
@@ -87,36 +91,9 @@
     });
   }
 
-  function semesterDisplay(sem) {
-    if (!sem) return 'Unassigned';
-    return `${sem.term} ${sem.year}`;
+  function semesterName(sem) {
+    return sem ? `${sem.term} ${sem.year}` : 'Semester';
   }
-
-  function toast(message, isError = false) {
-    const stack = $('toastStack');
-    const el = document.createElement('div');
-    el.className = 'toast' + (isError ? ' error' : '');
-    el.textContent = message;
-    stack.appendChild(el);
-    setTimeout(() => {
-      el.style.opacity = '0';
-      el.style.transition = 'opacity 0.2s ease';
-      setTimeout(() => el.remove(), 220);
-    }, 3200);
-  }
-
-  function initTheme() {
-    $('themeToggleBtn').addEventListener('click', () => {
-      const current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
-      const next = current === 'dark' ? 'light' : 'dark';
-      document.documentElement.setAttribute('data-theme', next);
-      try {
-        localStorage.setItem('ewu_vault_theme', next);
-      } catch (e) {}
-    });
-  }
-
-  const IS_LOCAL = ['127.0.0.1', 'localhost'].includes(window.location.hostname);
 
   function getPreviewUrl(file) {
     if (IS_LOCAL) return `/api/files/${encodeURIComponent(file.id)}/preview`;
@@ -126,6 +103,22 @@
   function getDownloadUrl(file) {
     if (IS_LOCAL) return `/api/files/${encodeURIComponent(file.id)}/download`;
     return `./data/uploads/${encodeURIComponent(file.storedName)}`;
+  }
+
+  function toast(msg, isError = false) {
+    const el = document.createElement('div');
+    el.className = 'toast' + (isError ? ' error' : '');
+    el.textContent = msg;
+    $('toastStack').appendChild(el);
+    setTimeout(() => el.remove(), 3200);
+  }
+
+  function initTheme() {
+    $('themeToggleBtn').addEventListener('click', () => {
+      const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      try { localStorage.setItem('ewu_vault_theme', next); } catch (e) {}
+    });
   }
 
   async function loadVault(silent = false) {
@@ -139,7 +132,6 @@
           if (res.ok) data = await res.json();
         } catch (e) {}
       }
-
       if (!data) {
         const res = await fetch(`./data/vault.json?t=${Date.now()}`, { cache: 'no-store' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -155,12 +147,8 @@
         files: Array.isArray(data.files) ? data.files : []
       };
 
-      if (state.expandedCourses.size === 0 && state.vault.courses.length > 0 && !silent) {
-        const sems = sortedSemesters();
-        if (sems.length > 0) {
-          const firstCourse = state.vault.courses.find((c) => c.semesterId === sems[0].id);
-          if (firstCourse) state.expandedCourses.add(firstCourse.id);
-        }
+      if (state.activeCourseId && !state.vault.courses.some((c) => c.id === state.activeCourseId)) {
+        state.activeCourseId = null;
       }
 
       updateStatusUI();
@@ -170,335 +158,385 @@
     } catch (err) {
       state.connected = false;
       updateStatusUI(err.message);
-      if (!silent) toast('Could not load archive: ' + err.message, true);
+      if (!silent) toast('Failed to load archive: ' + err.message, true);
     }
   }
 
   function updateStatusUI(errMsg) {
     const dot = $('syncStatusDot');
-    const text = $('syncStatusText');
-    const modeLabel = $('serverModeLabel');
-
+    const txt = $('syncStatusText');
     if (state.connected) {
       dot.className = 'status-dot online';
-      text.textContent = `Updated · ${formatTime(state.vault.updatedAt || new Date().toISOString())}`;
-      modeLabel.textContent = 'Read-only portal · Preview & download only';
+      txt.textContent = `Updated · ${formatTime(state.vault.updatedAt)}`;
     } else {
       dot.className = 'status-dot offline';
-      text.textContent = errMsg ? 'Offline' : 'Reconnecting...';
-      modeLabel.textContent = 'Archive offline';
+      txt.textContent = errMsg ? 'Offline' : 'Loading...';
     }
   }
 
-  function fileMatchesFilter(file) {
-    if (state.categoryFilter !== 'ALL' && file.category !== state.categoryFilter) return false;
-    if (state.search.trim()) {
-      const q = state.search.trim().toLowerCase();
-      const course = state.vault.courses.find((c) => c.id === file.courseId);
-      const sem = state.vault.semesters.find((s) => s.id === file.semesterId);
-      const haystack = [
-        file.title,
-        file.originalName,
-        file.category,
-        file.notes,
-        course ? course.code : '',
-        course ? course.title : '',
-        sem ? `${sem.term} ${sem.year}` : ''
+  function scopeCourses() {
+    if (state.activeSemester === 'ALL') return state.vault.courses;
+    return state.vault.courses.filter((c) => c.semesterId === state.activeSemester);
+  }
+
+  function scopeFiles() {
+    if (state.activeSemester === 'ALL') return state.vault.files;
+    return state.vault.files.filter((f) => f.semesterId === state.activeSemester);
+  }
+
+  function fileMatches(f, q, cat) {
+    if (cat !== 'ALL' && f.category !== cat) return false;
+    if (q) {
+      const crs = state.vault.courses.find((c) => c.id === f.courseId);
+      const sem = state.vault.semesters.find((s) => s.id === f.semesterId);
+      const hay = [
+        f.title, f.originalName, f.category, f.notes,
+        crs ? crs.code : '', crs ? crs.title : '',
+        sem ? semesterName(sem) : ''
       ].join(' ').toLowerCase();
-      if (!haystack.includes(q)) return false;
+      if (!hay.includes(q)) return false;
     }
     return true;
   }
 
-  function courseMatchesSearch(course) {
-    if (!state.search.trim()) return true;
-    const q = state.search.trim().toLowerCase();
-    return (course.code || '').toLowerCase().includes(q) ||
-      (course.title || '').toLowerCase().includes(q) ||
-      (course.faculty || '').toLowerCase().includes(q);
-  }
-
   function renderAll() {
-    renderSidebarSemesterSelect();
-    renderSemesters();
-    renderSidebarSummary();
-    renderSnapshot();
-    const hasFilter = Boolean(state.search.trim() || state.categoryFilter !== 'ALL' || state.sidebarSemester !== 'ALL');
-    $('clearFiltersBtn').hidden = !hasFilter;
-  }
+    renderHeroKpis();
+    renderSemesterTabs();
 
-  function renderSidebarSemesterSelect() {
-    const sel = $('sidebarSemesterSelect');
-    const prev = state.sidebarSemester;
-    const sems = sortedSemesters();
-    sel.innerHTML = `<option value="ALL">All Semesters</option>` + sems.map((s) =>
-      `<option value="${esc(s.id)}">${esc(semesterDisplay(s))}${s.label ? ' — ' + esc(s.label) : ''}</option>`
-    ).join('');
-    if (prev !== 'ALL' && sems.some((s) => s.id === prev)) {
-      sel.value = prev;
+    const q = state.search.trim().toLowerCase();
+    $('clearSearchBtn').hidden = !q;
+
+    const showDetail = Boolean(state.activeCourseId || q);
+    $('courseDetailSection').hidden = !showDetail;
+    $('overviewSection').hidden = showDetail;
+
+    if (showDetail) {
+      renderDetailView(q);
     } else {
-      sel.value = 'ALL';
-      state.sidebarSemester = 'ALL';
+      renderCourseGrid();
+      renderCategoryTiles();
+      renderSideFileList();
     }
   }
 
-  function renderSemesters() {
-    const container = $('semestersContainer');
-    let sems = sortedSemesters();
-    if (state.sidebarSemester !== 'ALL') {
-      sems = sems.filter((s) => s.id === state.sidebarSemester);
+  function renderHeroKpis() {
+    const totalBytes = state.vault.files.reduce((a, f) => a + (Number(f.size) || 0), 0);
+    $('heroKpiGrid').innerHTML = `
+      <div class="hero-kpi">
+        <div class="hero-kpi-label">Semesters</div>
+        <div class="hero-kpi-val">${state.vault.semesters.length}</div>
+      </div>
+      <div class="hero-kpi">
+        <div class="hero-kpi-label">Courses</div>
+        <div class="hero-kpi-val">${state.vault.courses.length}</div>
+      </div>
+      <div class="hero-kpi">
+        <div class="hero-kpi-label">Total Files</div>
+        <div class="hero-kpi-val">${state.vault.files.length}</div>
+      </div>
+      <div class="hero-kpi">
+        <div class="hero-kpi-label">Archive Size</div>
+        <div class="hero-kpi-val peach">${esc(formatBytes(totalBytes))}</div>
+      </div>
+    `;
+  }
+
+  function renderSemesterTabs() {
+    const sems = sortedSemesters();
+    const tabs = [
+      { id: 'ALL', label: 'All Semesters', count: state.vault.files.length },
+      ...sems.map((s) => ({
+        id: s.id,
+        label: semesterName(s),
+        count: state.vault.files.filter((f) => f.semesterId === s.id).length
+      }))
+    ];
+
+    $('semesterTabs').innerHTML = tabs.map((t) => `
+      <button class="sem-tab ${state.activeSemester === t.id ? 'active' : ''}" type="button" data-sem-tab="${esc(t.id)}" role="tab">
+        <span>${esc(t.label)}</span>
+        <span class="sem-tab-count">${t.count}</span>
+      </button>
+    `).join('');
+
+    $('semesterTabs').querySelectorAll('[data-sem-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.activeSemester = btn.getAttribute('data-sem-tab');
+        state.activeCourseId = null;
+        renderAll();
+      });
+    });
+  }
+
+  function renderCourseGrid() {
+    const semObj = state.vault.semesters.find((s) => s.id === state.activeSemester);
+    $('coursesEyebrow').textContent = semObj ? semesterName(semObj).toUpperCase() : 'ALL SEMESTERS';
+    $('coursesHeading').textContent = semObj ? `${semesterName(semObj)} Courses` : 'All Courses';
+
+    let courses = scopeCourses();
+    if (state.categoryFilter !== 'ALL') {
+      courses = courses.filter((c) =>
+        state.vault.files.some((f) => f.courseId === c.id && f.category === state.categoryFilter)
+      );
     }
 
-    if (sems.length === 0) {
-      container.innerHTML = `
+    $('coursesCountPill').textContent = `${courses.length} course${courses.length === 1 ? '' : 's'}`;
+
+    const grid = $('courseBentoGrid');
+    if (courses.length === 0) {
+      grid.innerHTML = `
         <div class="empty-state">
-          <h3>No materials published yet</h3>
-          <p>Course materials will appear here automatically once uploaded from the owner&rsquo;s desktop app.</p>
+          <h3>No matching courses</h3>
+          <p>Try switching semester tabs or clearing the category filter.</p>
         </div>
       `;
       return;
     }
 
-    const filtering = Boolean(state.search.trim() || state.categoryFilter !== 'ALL');
+    // Sort newest semester first, then code
+    const semMap = new Map(state.vault.semesters.map((s) => [s.id, s]));
+    courses = [...courses].sort((a, b) => {
+      const sa = semMap.get(a.semesterId);
+      const sb = semMap.get(b.semesterId);
+      const ya = sa ? sa.year : 0, yb = sb ? sb.year : 0;
+      if (yb !== ya) return yb - ya;
+      const ta = sa ? (TERM_ORDER[sa.term] || 0) : 0;
+      const tb = sb ? (TERM_ORDER[sb.term] || 0) : 0;
+      if (tb !== ta) return tb - ta;
+      return (a.code || '').localeCompare(b.code || '');
+    });
 
-    container.innerHTML = sems.map((sem) => {
-      const semCourses = state.vault.courses.filter((c) => c.semesterId === sem.id);
-      const semAllFiles = state.vault.files.filter((f) => f.semesterId === sem.id);
-      const semVisibleFiles = semAllFiles.filter(fileMatchesFilter);
-      const totalBytes = semAllFiles.reduce((acc, f) => acc + (Number(f.size) || 0), 0);
-      const slideCount = semAllFiles.filter((f) => f.category === 'Lecture Slides').length;
-      const notesLabCount = semAllFiles.filter((f) => f.category === 'Notes' || f.category === 'Lab Manual').length;
-      const pinnedFiles = semVisibleFiles.filter((f) => f.pinned);
+    grid.innerHTML = courses.map((c) => {
+      const files = state.vault.files.filter((f) => f.courseId === c.id);
+      const bytes = files.reduce((a, f) => a + (Number(f.size) || 0), 0);
+      const sem = semMap.get(c.semesterId);
+      const tone = toneForCode(c.code);
 
-      const courseBlocks = semCourses.map((course) => {
-        const courseAllFiles = semAllFiles.filter((f) => f.courseId === course.id);
-        const courseVisibleFiles = semVisibleFiles.filter((f) => f.courseId === course.id);
-        if (filtering && courseVisibleFiles.length === 0 && !courseMatchesSearch(course)) return '';
-        if (filtering && state.categoryFilter !== 'ALL' && courseVisibleFiles.length === 0) return '';
+      const catCounts = {};
+      files.forEach((f) => {
+        catCounts[f.category] = (catCounts[f.category] || 0) + 1;
+      });
+      const chips = Object.entries(catCounts).slice(0, 3).map(([k, v]) =>
+        `<span class="mini-chip">${v} ${esc(k.replace('Lecture ', '').replace(' / PDF', ''))}</span>`
+      ).join('');
 
-        const isExpanded = filtering ? true : state.expandedCourses.has(course.id);
-        const courseBytes = courseAllFiles.reduce((acc, f) => acc + (Number(f.size) || 0), 0);
-        const latestCat = courseAllFiles.length > 0 ? courseAllFiles[0].category : 'Empty';
-
-        const fileRowsHtml = courseVisibleFiles.length > 0
-          ? courseVisibleFiles.map((f) => {
-              const ext = getExt(f.originalName);
-              const extClass = getExtClass(ext);
-              return `
-                <div class="file-row file-row-ro" data-file-id="${esc(f.id)}">
-                  <div class="file-main" data-action="preview" data-id="${esc(f.id)}" title="Click to preview">
-                    <span class="file-ext-badge ${extClass}">${esc(ext.slice(0, 4))}</span>
-                    <div class="file-meta">
-                      <span class="file-title">
-                        ${f.pinned ? '<span class="pin-mark" title="Important">&#9733;</span>' : ''}
-                        <span>${esc(f.title || f.originalName)}</span>
-                      </span>
-                      <span class="file-sub">${esc(f.originalName)}${f.notes ? ' · ' + esc(f.notes) : ''}</span>
-                    </div>
-                  </div>
-                  <div class="hide-sm cell-center"><span class="cat-chip">${esc(f.category)}</span></div>
-                  <div class="hide-sm cell-right">${esc(formatBytes(f.size))}</div>
-                  <div class="file-actions">
-                    <button class="icon-btn" type="button" data-action="preview" data-id="${esc(f.id)}" title="Preview">
-                      ${iconEye()}
-                    </button>
-                    <a class="icon-btn" href="${getDownloadUrl(f)}" download="${esc(f.originalName)}" title="Download">
-                      ${iconDownload()}
-                    </a>
-                  </div>
-                </div>
-              `;
-            }).join('')
-          : `<div class="course-empty"><span>${filtering ? 'No matching files in this course.' : 'No materials uploaded for this course yet.'}</span></div>`;
-
-        return `
-          <div class="course-block ${isExpanded ? 'expanded' : ''}" data-course-id="${esc(course.id)}">
-            <div class="course-row course-row-ro" data-action="toggle-course" data-id="${esc(course.id)}">
-              <div class="course-main">
-                <span class="chevron">${iconChevron()}</span>
-                <span class="course-code-badge">${esc(course.code)}</span>
-                <div class="course-titles">
-                  <span class="course-title-text">${esc(course.title)}</span>
-                  <span class="course-sub-text">${[course.credits ? `${course.credits} CR` : '', course.section, course.faculty].filter(Boolean).join(' · ') || 'Click to view materials'}</span>
-                </div>
-              </div>
-              <div class="hide-sm cell-center">${courseAllFiles.length}</div>
-              <div class="hide-sm cell-center"><span class="cat-chip">${esc(latestCat)}</span></div>
-              <div class="hide-sm cell-right">${esc(formatBytes(courseBytes))}</div>
-            </div>
-            ${isExpanded ? `<div class="course-files">${fileRowsHtml}</div>` : ''}
-          </div>
-        `;
-      }).filter(Boolean).join('');
-
-      const pinnedBlock = pinnedFiles.length > 0
-        ? `
-          <hr class="semester-divider" />
-          <div class="pinned-section-head">
-            <span class="pinned-title">Pinned &amp; important</span>
-            <span class="pinned-sub">Highlighted notes for ${esc(semesterDisplay(sem))}</span>
-          </div>
-          <div class="pinned-list">
-            ${pinnedFiles.slice(0, 5).map((f) => {
-              const crs = state.vault.courses.find((c) => c.id === f.courseId);
-              return `
-                <div class="pinned-item" data-action="preview" data-id="${esc(f.id)}">
-                  <div><strong>&#9733; ${esc(f.title || f.originalName)}</strong></div>
-                  <span>${esc(crs ? crs.code : '')} &middot; ${esc(f.category)}</span>
-                </div>
-              `;
-            }).join('')}
-          </div>
-        `
-        : '';
+      const metaParts = [
+        c.credits ? `${c.credits} CR` : '',
+        c.section ? `Sec ${c.section}` : '',
+        c.faculty || ''
+      ].filter(Boolean).join(' · ');
 
       return `
-        <div class="semester-box" data-sem-id="${esc(sem.id)}">
-          <div class="semester-top">
-            <div class="semester-badges">
-              <span class="term-chip">${esc(sem.term)}</span>
-              <span class="year-chip">${esc(sem.year)}</span>
-              <span class="meta-pill">${sem.label ? esc(sem.label) + ' · ' : ''}${semCourses.length} course${semCourses.length === 1 ? '' : 's'}</span>
-            </div>
+        <article class="course-card tone-${tone}" data-open-course="${esc(c.id)}">
+          <div class="course-card-top">
+            <span class="course-code-pill">${esc(c.code)}</span>
+            <span class="course-sem-tag">${esc(semesterName(sem))}</span>
           </div>
-
-          ${semCourses.length > 0 ? `
-            <div class="table-head-row table-head-ro">
-              <div>COURSE / MATERIAL</div>
-              <div class="cell-center">FILES</div>
-              <div class="cell-center">TYPE</div>
-              <div class="cell-right">SIZE</div>
-            </div>
-          ` : ''}
-
-          <div class="courses-list">
-            ${courseBlocks || `<div class="course-empty"><span>${filtering ? 'No courses or files match your current filter.' : 'No courses added to this semester yet.'}</span></div>`}
+          <div>
+            <h3 class="course-card-title">${esc(c.title)}</h3>
+            <p class="course-card-meta">${esc(metaParts || 'Course archive')}</p>
           </div>
-
-          ${pinnedBlock}
-
-          <div class="semester-stats-bar">
-            <div class="sem-stat">
-              <span class="sem-stat-label">Courses</span>
-              <span class="sem-stat-val">${semCourses.length}</span>
-            </div>
-            <div class="sem-stat">
-              <span class="sem-stat-label">Total Files</span>
-              <span class="sem-stat-val">${semAllFiles.length}</span>
-            </div>
-            <div class="sem-stat">
-              <span class="sem-stat-label">Lecture Slides</span>
-              <span class="sem-stat-val">${slideCount}</span>
-            </div>
-            <div class="sem-stat">
-              <span class="sem-stat-label">Notes &amp; Labs</span>
-              <span class="sem-stat-val">${notesLabCount}</span>
-            </div>
-            <div class="sem-stat">
-              <span class="sem-stat-label">Archive Size</span>
-              <span class="sem-stat-val accent">${esc(formatBytes(totalBytes))}</span>
-            </div>
+          ${chips ? `<div class="course-chip-row">${chips}</div>` : ''}
+          <div class="course-card-foot">
+            <span class="course-foot-stats">${files.length} file${files.length === 1 ? '' : 's'} &middot; ${esc(formatBytes(bytes))}</span>
+            <span class="course-foot-arrow">Open &rarr;</span>
           </div>
+        </article>
+      `;
+    }).join('');
+
+    grid.querySelectorAll('[data-open-course]').forEach((card) => {
+      card.addEventListener('click', () => {
+        state.activeCourseId = card.getAttribute('data-open-course');
+        renderAll();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    });
+  }
+
+  function renderCategoryTiles() {
+    const files = scopeFiles();
+    const maxCount = Math.max(1, ...CATEGORIES.map((cat) => files.filter((f) => f.category === cat).length));
+    $('resetCatBtn').hidden = state.categoryFilter === 'ALL';
+
+    $('categoryTiles').innerHTML = CATEGORIES.map((cat) => {
+      const catFiles = files.filter((f) => f.category === cat);
+      const size = catFiles.reduce((a, f) => a + (Number(f.size) || 0), 0);
+      const pct = catFiles.length ? Math.max(10, Math.round((catFiles.length / maxCount) * 100)) : 0;
+      const active = state.categoryFilter === cat;
+      return `
+        <div class="cat-tile ${active ? 'active' : ''}" data-cat-tile="${esc(cat)}">
+          <div class="cat-tile-top">
+            <span class="cat-tile-name">${esc(cat)}</span>
+            <span class="cat-tile-count">${catFiles.length}</span>
+          </div>
+          <div class="cat-tile-size">${esc(formatBytes(size))}</div>
+          <div class="cat-tile-bar"><div class="cat-tile-fill" style="width:${pct}%"></div></div>
         </div>
       `;
     }).join('');
-  }
 
-  function renderSidebarSummary() {
-    const scopeFiles = state.sidebarSemester === 'ALL'
-      ? state.vault.files
-      : state.vault.files.filter((f) => f.semesterId === state.sidebarSemester);
-
-    const tbody = $('categorySummaryBody');
-    tbody.innerHTML = CATEGORIES.map((cat) => {
-      const catFiles = scopeFiles.filter((f) => f.category === cat);
-      const size = catFiles.reduce((acc, f) => acc + (Number(f.size) || 0), 0);
-      const isActive = state.categoryFilter === cat;
-      return `
-        <tr class="${isActive ? 'active' : ''}" data-cat="${esc(cat)}" title="Click to filter by ${esc(cat)}">
-          <td>${esc(cat)}</td>
-          <td class="col-center">${catFiles.length}</td>
-          <td class="col-right">${esc(formatBytes(size))}</td>
-        </tr>
-      `;
-    }).join('');
-
-    tbody.querySelectorAll('tr').forEach((tr) => {
-      tr.addEventListener('click', () => {
-        const cat = tr.getAttribute('data-cat');
+    $('categoryTiles').querySelectorAll('[data-cat-tile]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const cat = el.getAttribute('data-cat-tile');
         state.categoryFilter = state.categoryFilter === cat ? 'ALL' : cat;
         $('categoryFilterSelect').value = state.categoryFilter;
         renderAll();
       });
     });
-
-    const totalSize = scopeFiles.reduce((acc, f) => acc + (Number(f.size) || 0), 0);
-    $('sidebarTotalSize').textContent = formatBytes(totalSize);
-
-    const pct = Math.min(100, Math.max(scopeFiles.length ? 8 : 3, (totalSize / (100 * 1024 * 1024)) * 100));
-    $('storageBarFill').style.width = pct.toFixed(1) + '%';
-
-    const semCount = state.sidebarSemester === 'ALL' ? state.vault.semesters.length : 1;
-    const crsCount = state.sidebarSemester === 'ALL'
-      ? state.vault.courses.length
-      : state.vault.courses.filter((c) => c.semesterId === state.sidebarSemester).length;
-
-    $('sidebarTotalsText').textContent = `${semCount} semester${semCount === 1 ? '' : 's'} · ${crsCount} course${crsCount === 1 ? '' : 's'} · ${scopeFiles.length} material${scopeFiles.length === 1 ? '' : 's'} available.`;
   }
 
-  function renderSnapshot() {
-    const pinnedCount = state.vault.files.filter((f) => f.pinned).length;
+  function renderSideFileList() {
+    const files = scopeFiles();
+    const list = state.sideTab === 'pinned'
+      ? files.filter((f) => f.pinned)
+      : [...files].sort((a, b) => new Date(b.uploadedAt || 0) - new Date(a.uploadedAt || 0));
 
-    $('snapshotUpdatedLabel').textContent = state.vault.updatedAt
-      ? 'Updated ' + formatTime(state.vault.updatedAt)
-      : 'Ready';
+    $('sideListEyebrow').textContent = state.sideTab === 'pinned' ? 'STARRED NOTES' : 'RECENTLY ADDED';
+    $('sideListTitle').textContent = state.sideTab === 'pinned' ? 'Pinned materials' : 'Latest uploads';
 
-    $('snapshotStats').innerHTML = `
-      <div class="snap-kpi">
-        <div class="snap-kpi-label">Semesters</div>
-        <div class="snap-kpi-value">${state.vault.semesters.length}</div>
-      </div>
-      <div class="snap-kpi">
-        <div class="snap-kpi-label">Courses</div>
-        <div class="snap-kpi-value">${state.vault.courses.length}</div>
-      </div>
-      <div class="snap-kpi">
-        <div class="snap-kpi-label">Total Files</div>
-        <div class="snap-kpi-value">${state.vault.files.length}</div>
-      </div>
-      <div class="snap-kpi">
-        <div class="snap-kpi-label">Pinned</div>
-        <div class="snap-kpi-value">${pinnedCount}</div>
-      </div>
-    `;
-
-    const recent = [...state.vault.files]
-      .sort((a, b) => new Date(b.uploadedAt || 0) - new Date(a.uploadedAt || 0))
-      .slice(0, 5);
-
-    const listEl = $('recentFilesList');
-    if (recent.length === 0) {
-      listEl.innerHTML = `<div class="course-empty">No materials uploaded yet.</div>`;
+    const el = $('sideFileList');
+    if (list.length === 0) {
+      el.innerHTML = `<div class="empty-state" style="padding:20px;"><p>${state.sideTab === 'pinned' ? 'No pinned materials in this semester yet.' : 'No files uploaded yet.'}</p></div>`;
       return;
     }
 
-    listEl.innerHTML = recent.map((f) => {
+    el.innerHTML = list.slice(0, 6).map((f) => {
       const ext = getExt(f.originalName);
       const crs = state.vault.courses.find((c) => c.id === f.courseId);
-      const sem = state.vault.semesters.find((s) => s.id === f.semesterId);
       return `
-        <div class="recent-row" data-action="preview" data-id="${esc(f.id)}">
-          <div class="recent-row-left">
-            <span class="file-ext-badge ${getExtClass(ext)}">${esc(ext.slice(0, 4))}</span>
-            <div class="file-meta">
-              <span class="file-title">${f.pinned ? '<span class="pin-mark">&#9733;</span>' : ''}${esc(f.title || f.originalName)}</span>
-              <span class="file-sub">${esc(sem ? semesterDisplay(sem) : '')}${crs ? ' · ' + esc(crs.code) : ''} · ${esc(f.category)}</span>
-            </div>
+        <div class="compact-file-row" data-preview="${esc(f.id)}">
+          <span class="file-ext-badge ${getExtClass(ext)}">${esc(ext.slice(0, 4))}</span>
+          <div class="compact-file-info">
+            <div class="compact-file-title">${f.pinned ? '<span class="pin-mark">&#9733;</span> ' : ''}${esc(f.title || f.originalName)}</div>
+            <div class="compact-file-sub">${esc(crs ? crs.code : '')} &middot; ${esc(f.category)} &middot; ${esc(formatDateShort(f.uploadedAt))}</div>
           </div>
-          <span class="recent-row-right">${esc(formatBytes(f.size))} &middot; ${esc(formatDateShort(f.uploadedAt))}</span>
+          <span class="compact-file-size">${esc(formatBytes(f.size))}</span>
         </div>
       `;
     }).join('');
+
+    el.querySelectorAll('[data-preview]').forEach((row) => {
+      row.addEventListener('click', () => {
+        const f = state.vault.files.find((x) => x.id === row.getAttribute('data-preview'));
+        if (f) openPreview(f);
+      });
+    });
+  }
+
+  function renderDetailView(q) {
+    const crs = state.activeCourseId ? state.vault.courses.find((c) => c.id === state.activeCourseId) : null;
+    const sem = crs ? state.vault.semesters.find((s) => s.id === crs.semesterId) : null;
+    const baseFiles = crs ? state.vault.files.filter((f) => f.courseId === crs.id) : scopeFiles();
+    const visibleFiles = baseFiles.filter((f) => fileMatches(f, q, state.categoryFilter));
+    const totalBytes = visibleFiles.reduce((a, f) => a + (Number(f.size) || 0), 0);
+
+    const catPills = ['ALL', ...CATEGORIES].map((cat) => {
+      const cnt = cat === 'ALL'
+        ? baseFiles.filter((f) => fileMatches(f, q, 'ALL')).length
+        : baseFiles.filter((f) => fileMatches(f, q, cat)).length;
+      if (cat !== 'ALL' && cnt === 0) return '';
+      return `<button class="cat-pill-btn ${state.categoryFilter === cat ? 'active' : ''}" type="button" data-pill-cat="${esc(cat)}">${cat === 'ALL' ? 'All' : esc(cat)} (${cnt})</button>`;
+    }).join('');
+
+    const contentHtml = visibleFiles.length === 0
+      ? `<div class="empty-state"><h3>No matching files</h3><p>Try a different search word or category filter.</p></div>`
+      : state.fileView === 'grid'
+        ? `<div class="files-bento-grid">${visibleFiles.map(renderFileCard).join('')}</div>`
+        : `<div class="files-table">${visibleFiles.map(renderFileListRow).join('')}</div>`;
+
+    const sec = $('courseDetailSection');
+    sec.innerHTML = `
+      <div class="detail-top">
+        <div>
+          <button class="back-btn" id="backToOverviewBtn" type="button">&larr; Back to courses</button>
+          <h2 class="detail-title">${crs ? `${esc(crs.code)} — ${esc(crs.title)}` : `Search results for "${esc(state.search.trim())}"`}</h2>
+          <p class="detail-meta">${crs ? [semesterName(sem), crs.credits ? `${crs.credits} CR` : '', crs.section ? `Sec ${crs.section}` : '', crs.faculty || ''].filter(Boolean).join(' · ') : `${visibleFiles.length} matching file${visibleFiles.length === 1 ? '' : 's'}`} &middot; ${esc(formatBytes(totalBytes))}</p>
+        </div>
+
+        <div class="view-toggle">
+          <button class="view-btn ${state.fileView === 'grid' ? 'active' : ''}" type="button" data-view="grid">Grid</button>
+          <button class="view-btn ${state.fileView === 'list' ? 'active' : ''}" type="button" data-view="list">List</button>
+        </div>
+      </div>
+
+      <div class="cat-pills-row">${catPills}</div>
+      ${contentHtml}
+    `;
+
+    sec.querySelector('#backToOverviewBtn').addEventListener('click', () => {
+      state.activeCourseId = null;
+      if (state.search) {
+        state.search = '';
+        $('searchInput').value = '';
+      }
+      renderAll();
+    });
+
+    sec.querySelectorAll('[data-view]').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.fileView = b.getAttribute('data-view');
+        renderDetailView(q);
+      });
+    });
+
+    sec.querySelectorAll('[data-pill-cat]').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.categoryFilter = b.getAttribute('data-pill-cat');
+        $('categoryFilterSelect').value = state.categoryFilter;
+        renderDetailView(q);
+      });
+    });
+
+    sec.querySelectorAll('[data-preview]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const f = state.vault.files.find((x) => x.id === el.getAttribute('data-preview'));
+        if (f) openPreview(f);
+      });
+    });
+  }
+
+  function renderFileCard(f) {
+    const ext = getExt(f.originalName);
+    const crs = state.vault.courses.find((c) => c.id === f.courseId);
+    return `
+      <div class="file-card">
+        <div class="file-card-head">
+          <span class="file-ext-badge ${getExtClass(ext)}">${esc(ext.slice(0, 4))}</span>
+          <span class="cat-chip">${esc(f.category)}</span>
+        </div>
+        <div>
+          <div class="file-card-title" data-preview="${esc(f.id)}">${f.pinned ? '<span class="pin-mark">&#9733;</span> ' : ''}${esc(f.title || f.originalName)}</div>
+          <div class="file-card-sub" title="${esc(f.originalName)}">${!state.activeCourseId && crs ? esc(crs.code) + ' · ' : ''}${esc(formatBytes(f.size))} &middot; ${esc(formatDateShort(f.uploadedAt))}</div>
+        </div>
+        <div class="file-card-foot">
+          <button class="btn-chip-action" type="button" data-preview="${esc(f.id)}">Preview</button>
+          <a class="btn-chip-action primary" href="${getDownloadUrl(f)}" download="${esc(f.originalName)}">Download</a>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderFileListRow(f) {
+    const ext = getExt(f.originalName);
+    const crs = state.vault.courses.find((c) => c.id === f.courseId);
+    return `
+      <div class="file-list-row">
+        <div class="file-list-main" data-preview="${esc(f.id)}">
+          <span class="file-ext-badge ${getExtClass(ext)}">${esc(ext.slice(0, 4))}</span>
+          <div class="file-list-meta">
+            <div class="file-list-title">${f.pinned ? '<span class="pin-mark">&#9733;</span> ' : ''}${esc(f.title || f.originalName)}</div>
+            <div class="file-list-sub">${!state.activeCourseId && crs ? esc(crs.code) + ' · ' : ''}${esc(f.originalName)}${f.notes ? ' · ' + esc(f.notes) : ''}</div>
+          </div>
+        </div>
+        <div class="hide-sm"><span class="cat-chip">${esc(f.category)}</span></div>
+        <div class="hide-sm" style="font-size:12px;color:var(--text-muted);text-align:right;font-variant-numeric:tabular-nums;">${esc(formatBytes(f.size))}</div>
+        <div class="file-actions">
+          <button class="btn-chip-action" type="button" data-preview="${esc(f.id)}">Preview</button>
+          <a class="btn-chip-action primary" href="${getDownloadUrl(f)}" download="${esc(f.originalName)}">Download</a>
+        </div>
+      </div>
+    `;
   }
 
   async function openPreview(file) {
@@ -508,7 +546,7 @@
     const downloadUrl = getDownloadUrl(file);
     const ext = getExt(file.originalName);
 
-    $('previewEyebrow').textContent = [sem ? semesterDisplay(sem) : '', crs ? crs.code : '', file.category].filter(Boolean).join(' · ');
+    $('previewEyebrow').textContent = [semesterName(sem), crs ? crs.code : '', file.category].filter(Boolean).join(' · ');
     $('previewTitle').textContent = file.title || file.originalName;
     $('previewDownloadBtn').href = downloadUrl;
     $('previewDownloadBtn').setAttribute('download', file.originalName || 'download');
@@ -522,16 +560,15 @@
     } else if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'].includes(ext)) {
       body.innerHTML = `<img class="preview-image" src="${previewUrl}" alt="${esc(file.originalName)}" />`;
     } else if (['mp4', 'webm', 'ogg', 'mov'].includes(ext)) {
-      body.innerHTML = `<video controls class="preview-image" src="${previewUrl}" style="max-height:100%;"></video>`;
+      body.innerHTML = `<video controls class="preview-image" src="${previewUrl}"></video>`;
     } else if (['mp3', 'wav', 'm4a'].includes(ext)) {
       body.innerHTML = `<audio controls src="${previewUrl}" style="width:min(520px,100%);"></audio>`;
-    } else if (['txt', 'md', 'csv', 'json', 'js', 'ts', 'py', 'c', 'cpp', 'h', 'java', 'html', 'css', 'sql', 'xml', 'log', 'yml', 'yaml', 'ini', 'sh'].includes(ext)) {
+    } else if (['txt', 'md', 'csv', 'json', 'js', 'ts', 'py', 'c', 'cpp', 'h', 'java', 'html', 'css', 'sql', 'xml', 'log', 'yml', 'yaml'].includes(ext)) {
       try {
         const res = await fetch(previewUrl);
-        const text = await res.text();
         const pre = document.createElement('pre');
         pre.className = 'preview-text';
-        pre.textContent = text;
+        pre.textContent = await res.text();
         body.innerHTML = '';
         body.appendChild(pre);
       } catch (e) {
@@ -555,26 +592,46 @@
   }
 
   function bindEvents() {
+    $('brandHome').addEventListener('click', (e) => {
+      e.preventDefault();
+      state.activeSemester = 'ALL';
+      state.activeCourseId = null;
+      state.categoryFilter = 'ALL';
+      state.search = '';
+      $('searchInput').value = '';
+      $('categoryFilterSelect').value = 'ALL';
+      renderAll();
+    });
+
     $('searchInput').addEventListener('input', (e) => {
       state.search = e.target.value;
       renderAll();
     });
+
+    $('clearSearchBtn').addEventListener('click', () => {
+      state.search = '';
+      $('searchInput').value = '';
+      renderAll();
+    });
+
     $('categoryFilterSelect').addEventListener('change', (e) => {
       state.categoryFilter = e.target.value;
       renderAll();
     });
-    $('sidebarSemesterSelect').addEventListener('change', (e) => {
-      state.sidebarSemester = e.target.value;
+
+    $('resetCatBtn').addEventListener('click', () => {
+      state.categoryFilter = 'ALL';
+      $('categoryFilterSelect').value = 'ALL';
       renderAll();
     });
-    $('clearFiltersBtn').addEventListener('click', () => {
-      state.search = '';
-      state.categoryFilter = 'ALL';
-      state.sidebarSemester = 'ALL';
-      $('searchInput').value = '';
-      $('categoryFilterSelect').value = 'ALL';
-      $('sidebarSemesterSelect').value = 'ALL';
-      renderAll();
+
+    document.querySelectorAll('.mini-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.mini-tab').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.sideTab = btn.getAttribute('data-side');
+        renderSideFileList();
+      });
     });
 
     $('previewCloseBtn').addEventListener('click', closePreview);
@@ -584,41 +641,13 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && !$('previewBackdrop').hidden) closePreview();
     });
-
-    document.addEventListener('click', (e) => {
-      const target = e.target.closest('[data-action]');
-      if (!target) return;
-      const action = target.getAttribute('data-action');
-      const id = target.getAttribute('data-id');
-
-      if (action === 'toggle-course') {
-        if (state.expandedCourses.has(id)) state.expandedCourses.delete(id);
-        else state.expandedCourses.add(id);
-        renderSemesters();
-      } else if (action === 'preview') {
-        const file = state.vault.files.find((f) => f.id === id);
-        if (file) openPreview(file);
-      }
-    });
-  }
-
-  // Minimal inline icons
-  function iconChevron() {
-    return '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>';
-  }
-  function iconEye() {
-    return '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
-  }
-  function iconDownload() {
-    return '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
   }
 
   initTheme();
   bindEvents();
   loadVault(false);
 
-  // Live refresh whenever owner updates materials from EWUVault.exe
   setInterval(() => {
     if (!document.hidden) loadVault(true);
-  }, 4000);
+  }, 6000);
 })();
