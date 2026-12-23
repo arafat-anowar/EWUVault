@@ -96,7 +96,15 @@ namespace EWUVaultApp
             "Other"
         };
 
-        public static readonly string[] Terms = new string[] { "Spring", "Summer", "Fall" };
+        public static readonly string[] Terms = new string[] { "Spring", "Summer", "Fall", "Unknown" };
+
+        public static string FormatSemester(SemesterItem s)
+        {
+            if (s == null) return "";
+            if (string.Equals(s.term, "Unknown", StringComparison.OrdinalIgnoreCase) || s.year <= 0)
+                return "Unknown";
+            return s.term + " " + s.year;
+        }
 
         public static int TermOrder(string term)
         {
@@ -318,11 +326,15 @@ namespace EWUVaultApp
             lock (_lock)
             {
                 VaultData v = Load();
+                string cleanTerm = string.IsNullOrWhiteSpace(term) ? "Fall" : term.Trim();
+                bool isUnknown = string.Equals(cleanTerm, "Unknown", StringComparison.OrdinalIgnoreCase);
                 item = new SemesterItem
                 {
-                    id = VaultConstants.GenId("sem"),
-                    term = string.IsNullOrWhiteSpace(term) ? "Fall" : term.Trim(),
-                    year = year > 1999 && year < 2200 ? year : DateTime.Now.Year,
+                    id = isUnknown && !v.semesters.Any(s => string.Equals(s.term, "Unknown", StringComparison.OrdinalIgnoreCase))
+                        ? "sem_unknown"
+                        : VaultConstants.GenId("sem"),
+                    term = cleanTerm,
+                    year = isUnknown ? 0 : (year > 1999 && year < 2200 ? year : DateTime.Now.Year),
                     label = (label ?? "").Trim(),
                     createdAt = DateTime.UtcNow.ToString("o")
                 };
@@ -342,7 +354,9 @@ namespace EWUVaultApp
                 item = v.semesters.FirstOrDefault(s => s.id == id);
                 if (item == null) return null;
                 if (!string.IsNullOrWhiteSpace(term)) item.term = term.Trim();
-                if (year.HasValue && year.Value > 1999 && year.Value < 2200) item.year = year.Value;
+                bool isUnknown = string.Equals(item.term, "Unknown", StringComparison.OrdinalIgnoreCase);
+                if (isUnknown) item.year = 0;
+                else if (year.HasValue && year.Value > 1999 && year.Value < 2200) item.year = year.Value;
                 if (label != null) item.label = label.Trim();
                 SaveUnsafe(v);
             }
@@ -1335,7 +1349,8 @@ namespace EWUVaultApp
         private List<SemesterItem> GetSortedSemesters(VaultData v)
         {
             return v.semesters
-                .OrderByDescending(s => s.year)
+                .OrderBy(s => string.Equals(s.term, "Unknown", StringComparison.OrdinalIgnoreCase) || s.year <= 0 ? 1 : 0)
+                .ThenByDescending(s => s.year)
                 .ThenByDescending(s => VaultConstants.TermOrder(s.term))
                 .ToList();
         }
@@ -1662,24 +1677,25 @@ namespace EWUVaultApp
             AddHeroKpi("Total Files", v.files.Count.ToString(), false);
             AddHeroKpi("Archive Size", VaultConstants.FormatBytes(totalBytes), true);
 
-            // Semester Tabs
+            // Semester Tabs (showing COURSE counts, not file counts)
             _semTabsPanel.Children.Clear();
             Action<string, string, int> addTab = (id, label, count) =>
             {
                 bool active = _semFilter == id;
                 string capturedId = id;
-                var tb = MakeRoundedButton(label + "  (" + count + ")",
+                var tb = MakeRoundedButton(label + " (" + count + ")",
                     active ? _pal.AccentPrimary : Brushes.Transparent,
                     active ? _pal.AccentPrimaryText : _pal.TextSecondary,
                     active ? null : Brushes.Transparent,
                     () => { _semFilter = capturedId; _activeCourseId = null; RefreshData(); },
-                    13, 33);
-                tb.Margin = new Thickness(0, 0, 5, 0);
+                    10, 32);
+                tb.Margin = new Thickness(0, 0, 4, 2);
+                tb.ToolTip = count + (count == 1 ? " course" : " courses");
                 _semTabsPanel.Children.Add(tb);
             };
-            addTab("ALL", "All Semesters", v.files.Count);
+            addTab("ALL", "All Semesters", v.courses.Count);
             foreach (var s in sortedSems)
-                addTab(s.id, s.term + " " + s.year, v.files.Count(f => f.semesterId == s.id));
+                addTab(s.id, VaultConstants.FormatSemester(s), v.courses.Count(c => c.semesterId == s.id));
 
             _contentHost.Children.Clear();
             string q = (_searchQuery ?? "").Trim().ToLowerInvariant();
@@ -1705,8 +1721,21 @@ namespace EWUVaultApp
             hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var hl = new StackPanel();
-            hl.Children.Add(new TextBlock { Text = semObj != null ? (semObj.term + " " + semObj.year).ToUpperInvariant() : "ALL SEMESTERS", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = _pal.AccentPeachText });
-            hl.Children.Add(new TextBlock { Text = semObj != null ? semObj.term + " " + semObj.year + " Courses" : "All Courses", FontSize = 19, FontWeight = FontWeights.ExtraBold, Foreground = _pal.TextPrimary });
+            bool isUnknownSem = semObj != null && (string.Equals(semObj.term, "Unknown", StringComparison.OrdinalIgnoreCase) || semObj.year <= 0);
+            hl.Children.Add(new TextBlock
+            {
+                Text = semObj != null
+                    ? (isUnknownSem ? (string.IsNullOrEmpty(semObj.label) ? "OTHER FACULTY RESOURCES" : semObj.label.ToUpperInvariant()) : VaultConstants.FormatSemester(semObj).ToUpperInvariant())
+                    : "ALL SEMESTERS",
+                FontSize = 10, FontWeight = FontWeights.Bold, Foreground = _pal.AccentPeachText
+            });
+            hl.Children.Add(new TextBlock
+            {
+                Text = semObj != null
+                    ? (isUnknownSem ? "Unknown — Other Faculty Resources" : VaultConstants.FormatSemester(semObj) + " Courses")
+                    : "All Courses",
+                FontSize = 19, FontWeight = FontWeights.ExtraBold, Foreground = _pal.TextPrimary
+            });
             hdr.Children.Add(hl);
 
             var hr = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -1718,7 +1747,7 @@ namespace EWUVaultApp
                 hr.Children.Add(editSem);
                 var delSem = MakeRoundedButton("Delete Semester", _pal.DangerBg, _pal.Danger, _pal.DangerBorder, () =>
                 {
-                    if (MessageBox.Show("Delete " + capturedSem.term + " " + capturedSem.year + " and all courses/files inside it?", "Confirm Delete", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
+                    if (MessageBox.Show("Delete " + VaultConstants.FormatSemester(capturedSem) + " and all courses/files inside it?", "Confirm Delete", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
                     {
                         _store.DeleteSemester(capturedSem.id);
                         _semFilter = "ALL";
@@ -1734,7 +1763,7 @@ namespace EWUVaultApp
 
             // Course Bento Cards Grid (3 columns)
             var cardsGrid = new UniformGrid { Columns = 3, Margin = new Thickness(-7, 0, -7, 18) };
-            foreach (var c in scopeCourses.OrderByDescending(x => { var sx = v.semesters.FirstOrDefault(s => s.id == x.semesterId); return sx != null ? sx.year * 10 + VaultConstants.TermOrder(sx.term) : 0; }).ThenBy(x => x.code))
+            foreach (var c in scopeCourses.OrderBy(x => { var sx = v.semesters.FirstOrDefault(s => s.id == x.semesterId); return (sx == null || string.Equals(sx.term, "Unknown", StringComparison.OrdinalIgnoreCase) || sx.year <= 0) ? 1 : 0; }).ThenByDescending(x => { var sx = v.semesters.FirstOrDefault(s => s.id == x.semesterId); return sx != null ? sx.year * 10 + VaultConstants.TermOrder(sx.term) : 0; }).ThenBy(x => x.code))
             {
                 CourseItem cc = c;
                 var sem = v.semesters.FirstOrDefault(s => s.id == c.semesterId);
@@ -1761,7 +1790,7 @@ namespace EWUVaultApp
                 topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 topRow.Children.Add(MakeChip(c.code, accentBg, accent, null, true));
-                var semTag = new TextBlock { Text = sem != null ? sem.term + " " + sem.year : "", FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = _pal.TextMuted, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+                var semTag = new TextBlock { Text = VaultConstants.FormatSemester(sem), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = _pal.TextMuted, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
                 Grid.SetColumn(semTag, 2);
                 topRow.Children.Add(semTag);
                 pad.Children.Add(topRow);
@@ -1937,7 +1966,7 @@ namespace EWUVaultApp
                 FontSize = 21, FontWeight = FontWeights.ExtraBold, Foreground = _pal.TextPrimary
             });
             string meta = crs != null
-                ? (sem != null ? sem.term + " " + sem.year : "") + (crs.credits > 0 ? " · " + crs.credits + " CR" : "") + (string.IsNullOrEmpty(crs.section) ? "" : " · Sec " + crs.section) + (string.IsNullOrEmpty(crs.faculty) ? "" : " · " + crs.faculty) + " · " + visFiles.Count + " files · " + VaultConstants.FormatBytes(visFiles.Sum(f => f.size))
+                ? VaultConstants.FormatSemester(sem) + (crs.credits > 0 ? " · " + crs.credits + " CR" : "") + (string.IsNullOrEmpty(crs.section) ? "" : " · Sec " + crs.section) + (string.IsNullOrEmpty(crs.faculty) ? "" : " · " + crs.faculty) + " · " + visFiles.Count + " files · " + VaultConstants.FormatBytes(visFiles.Sum(f => f.size))
                 : visFiles.Count + " matching files · " + VaultConstants.FormatBytes(visFiles.Sum(f => f.size));
             tl.Children.Add(new TextBlock { Text = meta, FontSize = 12.5, Foreground = _pal.TextSecondary, Margin = new Thickness(0, 3, 0, 0) });
             top.Children.Add(tl);
@@ -2185,9 +2214,19 @@ namespace EWUVaultApp
             var termCb = new ComboBox { Height = 34, ItemsSource = VaultConstants.Terms, SelectedItem = isEdit ? existing.term : "Fall" };
             sp.Children.Add(termCb);
 
-            sp.Children.Add(DialogLabel("Year"));
-            var yearTb = DialogInput(isEdit ? existing.year.ToString() : DateTime.Now.Year.ToString());
+            sp.Children.Add(DialogLabel("Year (ignored for Unknown)"));
+            var yearTb = DialogInput(isEdit ? (existing.year > 0 ? existing.year.ToString() : "") : DateTime.Now.Year.ToString());
             sp.Children.Add(yearTb);
+
+            Action syncYearState = () =>
+            {
+                bool unk = termCb.SelectedItem != null && string.Equals(termCb.SelectedItem.ToString(), "Unknown", StringComparison.OrdinalIgnoreCase);
+                yearTb.IsEnabled = !unk;
+                if (unk) yearTb.Text = "";
+                else if (string.IsNullOrWhiteSpace(yearTb.Text)) yearTb.Text = DateTime.Now.Year.ToString();
+            };
+            termCb.SelectionChanged += (s, e) => syncYearState();
+            syncYearState();
 
             sp.Children.Add(DialogLabel("Label / Note (optional)"));
             var labelTb = DialogInput(isEdit ? existing.label : "");
@@ -2199,14 +2238,16 @@ namespace EWUVaultApp
             btns.Children.Add(cancel);
             btns.Children.Add(MakeRoundedButton(isEdit ? "Save Changes" : "Create Semester", _pal.AccentPrimary, _pal.AccentPrimaryText, null, () =>
             {
-                int yr;
-                if (!int.TryParse(yearTb.Text.Trim(), out yr) || yr < 2000 || yr > 2100)
+                string chosenTerm = termCb.SelectedItem != null ? termCb.SelectedItem.ToString() : "Fall";
+                bool isUnk = string.Equals(chosenTerm, "Unknown", StringComparison.OrdinalIgnoreCase);
+                int yr = 0;
+                if (!isUnk && (!int.TryParse(yearTb.Text.Trim(), out yr) || yr < 2000 || yr > 2100))
                 {
-                    MessageBox.Show("Enter a valid year (2000 - 2100).", "Validation");
+                    MessageBox.Show("Enter a valid year (2000 - 2100), or choose Unknown.", "Validation");
                     return;
                 }
-                if (isEdit) _store.UpdateSemester(existing.id, termCb.SelectedItem.ToString(), yr, labelTb.Text);
-                else _store.AddSemester(termCb.SelectedItem.ToString(), yr, labelTb.Text);
+                if (isEdit) _store.UpdateSemester(existing.id, chosenTerm, yr, labelTb.Text);
+                else _store.AddSemester(chosenTerm, yr, labelTb.Text);
                 w.Close();
             }, 16, 34));
             sp.Children.Add(btns);
@@ -2228,7 +2269,7 @@ namespace EWUVaultApp
             var semCb = new ComboBox
             {
                 Height = 34,
-                ItemsSource = sems.Select(s => new KeyValuePair<string, string>(s.id, s.term + " " + s.year)).ToList(),
+                ItemsSource = sems.Select(s => new KeyValuePair<string, string>(s.id, VaultConstants.FormatSemester(s))).ToList(),
                 DisplayMemberPath = "Value", SelectedValuePath = "Key",
                 SelectedValue = isEdit ? existing.semesterId : (defaultSemId ?? sems[0].id)
             };
@@ -2293,7 +2334,7 @@ namespace EWUVaultApp
             var semCb = new ComboBox
             {
                 Height = 34,
-                ItemsSource = sems.Select(s => new KeyValuePair<string, string>(s.id, s.term + " " + s.year)).ToList(),
+                ItemsSource = sems.Select(s => new KeyValuePair<string, string>(s.id, VaultConstants.FormatSemester(s))).ToList(),
                 DisplayMemberPath = "Value", SelectedValuePath = "Key",
                 SelectedValue = defaultSemId ?? (_semFilter != "ALL" ? _semFilter : sems[0].id)
             };
@@ -2403,7 +2444,7 @@ namespace EWUVaultApp
             var semCb = new ComboBox
             {
                 Height = 34,
-                ItemsSource = sems.Select(s => new KeyValuePair<string, string>(s.id, s.term + " " + s.year)).ToList(),
+                ItemsSource = sems.Select(s => new KeyValuePair<string, string>(s.id, VaultConstants.FormatSemester(s))).ToList(),
                 DisplayMemberPath = "Value", SelectedValuePath = "Key",
                 SelectedValue = file.semesterId
             };

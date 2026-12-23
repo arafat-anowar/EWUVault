@@ -16,7 +16,7 @@
     'Other'
   ];
 
-  const TERM_ORDER = { Fall: 3, Summer: 2, Spring: 1 };
+  const TERM_ORDER = { Fall: 3, Summer: 2, Spring: 1, Unknown: 0 };
   const TONES = ['blue', 'peach', 'teal', 'violet'];
   const IS_LOCAL = ['127.0.0.1', 'localhost'].includes(window.location.hostname);
 
@@ -86,13 +86,18 @@
 
   function sortedSemesters() {
     return [...state.vault.semesters].sort((a, b) => {
+      const aUnk = a.term === 'Unknown' || !a.year;
+      const bUnk = b.term === 'Unknown' || !b.year;
+      if (aUnk !== bUnk) return aUnk ? 1 : -1;
       if ((b.year || 0) !== (a.year || 0)) return (b.year || 0) - (a.year || 0);
       return (TERM_ORDER[b.term] || 0) - (TERM_ORDER[a.term] || 0);
     });
   }
 
   function semesterName(sem) {
-    return sem ? `${sem.term} ${sem.year}` : 'Semester';
+    if (!sem) return 'Semester';
+    if (sem.term === 'Unknown' || !sem.year) return 'Unknown';
+    return `${sem.term} ${sem.year}`;
   }
 
   function getPreviewUrl(file) {
@@ -244,16 +249,16 @@
   function renderSemesterTabs() {
     const sems = sortedSemesters();
     const tabs = [
-      { id: 'ALL', label: 'All Semesters', count: state.vault.files.length },
+      { id: 'ALL', label: 'All Semesters', count: state.vault.courses.length },
       ...sems.map((s) => ({
         id: s.id,
         label: semesterName(s),
-        count: state.vault.files.filter((f) => f.semesterId === s.id).length
+        count: state.vault.courses.filter((c) => c.semesterId === s.id).length
       }))
     ];
 
     $('semesterTabs').innerHTML = tabs.map((t) => `
-      <button class="sem-tab ${state.activeSemester === t.id ? 'active' : ''}" type="button" data-sem-tab="${esc(t.id)}" role="tab">
+      <button class="sem-tab ${state.activeSemester === t.id ? 'active' : ''}" type="button" data-sem-tab="${esc(t.id)}" role="tab" title="${t.count} course${t.count === 1 ? '' : 's'}">
         <span>${esc(t.label)}</span>
         <span class="sem-tab-count">${t.count}</span>
       </button>
@@ -270,8 +275,13 @@
 
   function renderCourseGrid() {
     const semObj = state.vault.semesters.find((s) => s.id === state.activeSemester);
-    $('coursesEyebrow').textContent = semObj ? semesterName(semObj).toUpperCase() : 'ALL SEMESTERS';
-    $('coursesHeading').textContent = semObj ? `${semesterName(semObj)} Courses` : 'All Courses';
+    if (semObj && semObj.term === 'Unknown') {
+      $('coursesEyebrow').textContent = (semObj.label || 'OTHER FACULTY RESOURCES').toUpperCase();
+      $('coursesHeading').textContent = 'Unknown — Other Faculty Resources';
+    } else {
+      $('coursesEyebrow').textContent = semObj ? semesterName(semObj).toUpperCase() : 'ALL SEMESTERS';
+      $('coursesHeading').textContent = semObj ? `${semesterName(semObj)} Courses` : 'All Courses';
+    }
 
     let courses = scopeCourses();
     if (state.categoryFilter !== 'ALL') {
@@ -298,7 +308,10 @@
     courses = [...courses].sort((a, b) => {
       const sa = semMap.get(a.semesterId);
       const sb = semMap.get(b.semesterId);
-      const ya = sa ? sa.year : 0, yb = sb ? sb.year : 0;
+      const aUnk = !sa || sa.term === 'Unknown' || !sa.year;
+      const bUnk = !sb || sb.term === 'Unknown' || !sb.year;
+      if (aUnk !== bUnk) return aUnk ? 1 : -1;
+      const ya = sa ? (sa.year || 0) : 0, yb = sb ? (sb.year || 0) : 0;
       if (yb !== ya) return yb - ya;
       const ta = sa ? (TERM_ORDER[sa.term] || 0) : 0;
       const tb = sb ? (TERM_ORDER[sb.term] || 0) : 0;
