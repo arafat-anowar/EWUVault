@@ -24,11 +24,13 @@
     vault: { version: 1, updatedAt: null, semesters: [], courses: [], files: [] },
     activeSemester: 'ALL',
     activeCourseId: null,
+    activePreviewFileId: null,
     categoryFilter: 'ALL',
     search: '',
     fileView: 'grid', // 'grid' | 'list'
     sideTab: 'recent', // 'recent' | 'pinned'
-    connected: false
+    connected: false,
+    routeApplied: false
   };
 
   const $ = (id) => document.getElementById(id);
@@ -100,6 +102,169 @@
     return `${sem.term} ${sem.year}`;
   }
 
+  function slugify(text) {
+    return String(text || '')
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'item';
+  }
+
+  function getSemesterSlug(sem) {
+    if (!sem) return '';
+    const base = (sem.term === 'Unknown' || !sem.year)
+      ? 'unknown'
+      : slugify(`${sem.term}-${sem.year}`);
+    const dupes = state.vault.semesters.filter((s) => {
+      const b = (s.term === 'Unknown' || !s.year) ? 'unknown' : slugify(`${s.term}-${s.year}`);
+      return b === base;
+    });
+    if (dupes.length > 1) {
+      return `${base}--${String(sem.id || '').slice(-6).toLowerCase()}`;
+    }
+    return base;
+  }
+
+  function getCourseSlug(crs) {
+    if (!crs) return '';
+    const base = slugify(crs.code || crs.title || 'course');
+    const dupes = state.vault.courses.filter((c) =>
+      c.semesterId === crs.semesterId && slugify(c.code || c.title || 'course') === base
+    );
+    if (dupes.length > 1) {
+      return `${base}--${String(crs.id || '').slice(-6).toLowerCase()}`;
+    }
+    return base;
+  }
+
+  function getSemesterHash(sem) {
+    if (!sem) return '';
+    return `#/semester/${getSemesterSlug(sem)}`;
+  }
+
+  function getCourseHash(crs) {
+    if (!crs) return '';
+    const sem = state.vault.semesters.find((s) => s.id === crs.semesterId);
+    return `#/semester/${getSemesterSlug(sem)}/${getCourseSlug(crs)}`;
+  }
+
+  function getFileHash(file) {
+    if (!file) return '';
+    const crs = state.vault.courses.find((c) => c.id === file.courseId);
+    const sem = state.vault.semesters.find((s) => s.id === file.semesterId);
+    return `#/semester/${getSemesterSlug(sem)}/${getCourseSlug(crs)}/${encodeURIComponent(file.id)}`;
+  }
+
+  function getFullShareUrl(hash) {
+    const base = window.location.origin + window.location.pathname;
+    return hash ? `${base}${hash}` : base;
+  }
+
+  function syncUrl(hash, replace = false) {
+    const target = hash || (window.location.pathname + window.location.search);
+    if (window.location.hash === (hash || '')) return;
+    try {
+      if (replace) history.replaceState(null, '', target);
+      else history.pushState(null, '', target);
+    } catch (e) {
+      if (hash) window.location.hash = hash;
+    }
+  }
+
+  async function copyText(text, okMsg) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      toast(okMsg || 'Link copied!');
+    } catch (e) {
+      toast('Could not copy link', true);
+    }
+  }
+
+  function iconLink() {
+    return '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
+  }
+
+  function findSemesterBySlug(slug) {
+    const lower = String(slug || '').toLowerCase();
+    return state.vault.semesters.find((s) =>
+      getSemesterSlug(s) === lower || String(s.id || '').toLowerCase() === lower
+    ) || null;
+  }
+
+  function findCourseBySlug(sem, slug) {
+    const lower = String(slug || '').toLowerCase();
+    const list = sem
+      ? state.vault.courses.filter((c) => c.semesterId === sem.id)
+      : state.vault.courses;
+    return list.find((c) =>
+      getCourseSlug(c) === lower || String(c.id || '').toLowerCase() === lower
+    ) || null;
+  }
+
+  function applyRouteFromHash() {
+    const raw = (window.location.hash || '').replace(/^#\/?/, '');
+    if (!raw) {
+      state.activeSemester = 'ALL';
+      state.activeCourseId = null;
+      if (state.activePreviewFileId) closePreview(true);
+      renderAll();
+      return;
+    }
+
+    const parts = raw.split('/').filter(Boolean).map((p) => {
+      try { return decodeURIComponent(p); } catch (e) { return p; }
+    });
+
+    if (parts[0] === 'semester' && parts[1]) {
+      const sem = findSemesterBySlug(parts[1]);
+      if (sem) {
+        state.activeSemester = sem.id;
+        state.activeCourseId = null;
+        if (parts[2]) {
+          const crs = findCourseBySlug(sem, parts[2]);
+          if (crs) {
+            state.activeCourseId = crs.id;
+          }
+        }
+        renderAll();
+        if (parts[3]) {
+          const f = state.vault.files.find((x) => x.id === parts[3]);
+          if (f) {
+            openPreview(f, true);
+            return;
+          }
+        }
+        if (state.activePreviewFileId) closePreview(true);
+        return;
+      }
+    }
+
+    // Fallback: direct file ID match (#/file/<id>)
+    if (parts[0] === 'file' && parts[1]) {
+      const f = state.vault.files.find((x) => x.id === parts[1]);
+      if (f) {
+        state.activeSemester = f.semesterId;
+        state.activeCourseId = f.courseId;
+        renderAll();
+        openPreview(f, true);
+        return;
+      }
+    }
+
+    renderAll();
+  }
+
   function getPreviewUrl(file) {
     if (IS_LOCAL) return `/api/files/${encodeURIComponent(file.id)}/preview`;
     return `./data/uploads/${encodeURIComponent(file.storedName)}`;
@@ -157,7 +322,10 @@
       }
 
       updateStatusUI();
-      if (!silent || prevUpdated !== state.vault.updatedAt) {
+      if (!state.routeApplied) {
+        state.routeApplied = true;
+        applyRouteFromHash();
+      } else if (!silent || prevUpdated !== state.vault.updatedAt) {
         renderAll();
       }
     } catch (err) {
@@ -266,8 +434,11 @@
 
     $('semesterTabs').querySelectorAll('[data-sem-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        state.activeSemester = btn.getAttribute('data-sem-tab');
+        const nextId = btn.getAttribute('data-sem-tab');
+        state.activeSemester = nextId;
         state.activeCourseId = null;
+        const semObj = nextId === 'ALL' ? null : state.vault.semesters.find((s) => s.id === nextId);
+        syncUrl(semObj ? getSemesterHash(semObj) : '');
         renderAll();
       });
     });
@@ -281,6 +452,14 @@
     } else {
       $('coursesEyebrow').textContent = semObj ? semesterName(semObj).toUpperCase() : 'ALL SEMESTERS';
       $('coursesHeading').textContent = semObj ? `${semesterName(semObj)} Courses` : 'All Courses';
+    }
+
+    const copySemBtn = $('copySemesterLinkBtn');
+    if (copySemBtn) {
+      copySemBtn.hidden = !semObj;
+      copySemBtn.onclick = semObj
+        ? () => copyText(getFullShareUrl(getSemesterHash(semObj)), `${semesterName(semObj)} link copied!`)
+        : null;
     }
 
     let courses = scopeCourses();
@@ -343,7 +522,10 @@
         <article class="course-card tone-${tone}" data-open-course="${esc(c.id)}">
           <div class="course-card-top">
             <span class="course-code-pill">${esc(c.code)}</span>
-            <span class="course-sem-tag">${esc(semesterName(sem))}</span>
+            <div class="course-card-top-right">
+              <span class="course-sem-tag">${esc(semesterName(sem))}</span>
+              <button class="card-link-btn" type="button" data-copy-course="${esc(c.id)}" title="Copy unique link to ${esc(c.code)}">${iconLink()}</button>
+            </div>
           </div>
           <div>
             <h3 class="course-card-title">${esc(c.title)}</h3>
@@ -358,9 +540,23 @@
       `;
     }).join('');
 
+    grid.querySelectorAll('[data-copy-course]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const c = state.vault.courses.find((x) => x.id === btn.getAttribute('data-copy-course'));
+        if (c) copyText(getFullShareUrl(getCourseHash(c)), `${c.code} link copied!`);
+      });
+    });
+
     grid.querySelectorAll('[data-open-course]').forEach((card) => {
       card.addEventListener('click', () => {
-        state.activeCourseId = card.getAttribute('data-open-course');
+        const cid = card.getAttribute('data-open-course');
+        state.activeCourseId = cid;
+        const c = state.vault.courses.find((x) => x.id === cid);
+        if (c) {
+          state.activeSemester = c.semesterId;
+          syncUrl(getCourseHash(c));
+        }
         renderAll();
         window.scrollTo({ top: 0, behavior: 'smooth' });
       });
@@ -467,9 +663,12 @@
           <p class="detail-meta">${crs ? [semesterName(sem), crs.credits ? `${crs.credits} CR` : '', crs.section ? `Sec ${crs.section}` : '', crs.faculty || ''].filter(Boolean).join(' · ') : `${visibleFiles.length} matching file${visibleFiles.length === 1 ? '' : 's'}`} &middot; ${esc(formatBytes(totalBytes))}</p>
         </div>
 
-        <div class="view-toggle">
-          <button class="view-btn ${state.fileView === 'grid' ? 'active' : ''}" type="button" data-view="grid">Grid</button>
-          <button class="view-btn ${state.fileView === 'list' ? 'active' : ''}" type="button" data-view="list">List</button>
+        <div class="detail-actions-row">
+          ${crs ? `<button class="btn-copy-link" id="copyCourseLinkBtn" type="button" title="Copy unique link to ${esc(crs.code)}">${iconLink()}<span>Copy link</span></button>` : ''}
+          <div class="view-toggle">
+            <button class="view-btn ${state.fileView === 'grid' ? 'active' : ''}" type="button" data-view="grid">Grid</button>
+            <button class="view-btn ${state.fileView === 'list' ? 'active' : ''}" type="button" data-view="list">List</button>
+          </div>
         </div>
       </div>
 
@@ -477,12 +676,21 @@
       ${contentHtml}
     `;
 
+    const copyCourseBtn = sec.querySelector('#copyCourseLinkBtn');
+    if (copyCourseBtn && crs) {
+      copyCourseBtn.addEventListener('click', () => {
+        copyText(getFullShareUrl(getCourseHash(crs)), `${crs.code} link copied!`);
+      });
+    }
+
     sec.querySelector('#backToOverviewBtn').addEventListener('click', () => {
       state.activeCourseId = null;
       if (state.search) {
         state.search = '';
         $('searchInput').value = '';
       }
+      const semObj = state.activeSemester === 'ALL' ? null : state.vault.semesters.find((s) => s.id === state.activeSemester);
+      syncUrl(semObj ? getSemesterHash(semObj) : '');
       renderAll();
     });
 
@@ -498,6 +706,14 @@
         state.categoryFilter = b.getAttribute('data-pill-cat');
         $('categoryFilterSelect').value = state.categoryFilter;
         renderDetailView(q);
+      });
+    });
+
+    sec.querySelectorAll('[data-copy-file]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const f = state.vault.files.find((x) => x.id === btn.getAttribute('data-copy-file'));
+        if (f) copyText(getFullShareUrl(getFileHash(f)), 'Resource link copied!');
       });
     });
 
@@ -523,7 +739,10 @@
           <div class="file-card-sub" title="${esc(f.originalName)}">${!state.activeCourseId && crs ? esc(crs.code) + ' · ' : ''}${esc(formatBytes(f.size))} &middot; ${esc(formatDateShort(f.uploadedAt))}</div>
         </div>
         <div class="file-card-foot">
-          <button class="btn-chip-action" type="button" data-preview="${esc(f.id)}">Preview</button>
+          <div class="file-card-actions">
+            <button class="btn-chip-action" type="button" data-preview="${esc(f.id)}">Preview</button>
+            <button class="card-link-btn" type="button" data-copy-file="${esc(f.id)}" title="Copy unique link to this file">${iconLink()}</button>
+          </div>
           <a class="btn-chip-action primary" href="${getDownloadUrl(f)}" download="${esc(f.originalName)}">Download</a>
         </div>
       </div>
@@ -545,6 +764,7 @@
         <div class="hide-sm"><span class="cat-chip">${esc(f.category)}</span></div>
         <div class="hide-sm" style="font-size:12px;color:var(--text-muted);text-align:right;font-variant-numeric:tabular-nums;">${esc(formatBytes(f.size))}</div>
         <div class="file-actions">
+          <button class="card-link-btn" type="button" data-copy-file="${esc(f.id)}" title="Copy unique link to this file">${iconLink()}</button>
           <button class="btn-chip-action" type="button" data-preview="${esc(f.id)}">Preview</button>
           <a class="btn-chip-action primary" href="${getDownloadUrl(f)}" download="${esc(f.originalName)}">Download</a>
         </div>
@@ -552,17 +772,25 @@
     `;
   }
 
-  async function openPreview(file) {
+  async function openPreview(file, fromRoute = false) {
     const sem = state.vault.semesters.find((s) => s.id === file.semesterId);
     const crs = state.vault.courses.find((c) => c.id === file.courseId);
     const previewUrl = getPreviewUrl(file);
     const downloadUrl = getDownloadUrl(file);
     const ext = getExt(file.originalName);
+    const fileHash = getFileHash(file);
+
+    state.activePreviewFileId = file.id;
+    if (!fromRoute) syncUrl(fileHash);
 
     $('previewEyebrow').textContent = [semesterName(sem), crs ? crs.code : '', file.category].filter(Boolean).join(' · ');
     $('previewTitle').textContent = file.title || file.originalName;
     $('previewDownloadBtn').href = downloadUrl;
     $('previewDownloadBtn').setAttribute('download', file.originalName || 'download');
+    const pCopyBtn = $('previewCopyLinkBtn');
+    if (pCopyBtn) {
+      pCopyBtn.onclick = () => copyText(getFullShareUrl(fileHash), 'Resource link copied!');
+    }
 
     const body = $('previewBody');
     body.innerHTML = `<span style="color:var(--text-muted);font-size:13px;">Loading preview...</span>`;
@@ -599,9 +827,17 @@
     }
   }
 
-  function closePreview() {
+  function closePreview(fromRoute = false) {
+    state.activePreviewFileId = null;
     $('previewBackdrop').hidden = true;
     $('previewBody').innerHTML = '';
+    if (!fromRoute) {
+      const crs = state.activeCourseId ? state.vault.courses.find((c) => c.id === state.activeCourseId) : null;
+      const sem = state.activeSemester !== 'ALL' ? state.vault.semesters.find((s) => s.id === state.activeSemester) : null;
+      if (crs) syncUrl(getCourseHash(crs));
+      else if (sem) syncUrl(getSemesterHash(sem));
+      else syncUrl('');
+    }
   }
 
   function bindEvents() {
@@ -613,7 +849,12 @@
       state.search = '';
       $('searchInput').value = '';
       $('categoryFilterSelect').value = 'ALL';
+      syncUrl('');
       renderAll();
+    });
+
+    window.addEventListener('hashchange', () => {
+      if (state.connected) applyRouteFromHash();
     });
 
     $('searchInput').addEventListener('input', (e) => {
@@ -647,12 +888,12 @@
       });
     });
 
-    $('previewCloseBtn').addEventListener('click', closePreview);
+    $('previewCloseBtn').addEventListener('click', () => closePreview(false));
     $('previewBackdrop').addEventListener('click', (e) => {
-      if (e.target === $('previewBackdrop')) closePreview();
+      if (e.target === $('previewBackdrop')) closePreview(false);
     });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !$('previewBackdrop').hidden) closePreview();
+      if (e.key === 'Escape' && !$('previewBackdrop').hidden) closePreview(false);
     });
   }
 

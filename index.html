@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="web/styles.css?v=20261223a" />
+  <link rel="stylesheet" href="web/styles.css?v=20261223b" />
   <script>
     (function () {
       try {
@@ -136,7 +136,16 @@
             <span class="micro-label" id="coursesEyebrow">ALL SEMESTERS</span>
             <h2 class="section-title" id="coursesHeading">Courses</h2>
           </div>
-          <span class="count-pill" id="coursesCountPill">0 courses</span>
+          <div class="section-head-right">
+            <button class="btn-copy-link" id="copySemesterLinkBtn" type="button" hidden title="Copy unique link to this semester">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+              </svg>
+              <span>Copy link</span>
+            </button>
+            <span class="count-pill" id="coursesCountPill">0 courses</span>
+          </div>
         </div>
         <div class="course-bento-grid" id="courseBentoGrid"></div>
       </section>
@@ -239,6 +248,13 @@
           <h3 class="modal-title" id="previewTitle">File Preview</h3>
         </div>
         <div class="preview-header-actions">
+          <button class="btn-copy-link" id="previewCopyLinkBtn" type="button" title="Copy unique link to this resource">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+            </svg>
+            <span>Copy link</span>
+          </button>
           <a class="btn-primary-sm" id="previewDownloadBtn" href="#" download>
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -257,6 +273,6 @@
   <!-- Toast Stack -->
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
-  <script src="web/app.js?v=20261223a"></script>
+  <script src="web/app.js?v=20261223b"></script>
 </body>
 </html>

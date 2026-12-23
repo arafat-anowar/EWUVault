@@ -106,6 +106,82 @@ namespace EWUVaultApp
             return s.term + " " + s.year;
         }
 
+        public static string Slugify(string text)
+        {
+            string s = (text ?? "").ToLowerInvariant().Trim();
+            var sb = new StringBuilder();
+            bool prevDash = false;
+            foreach (char ch in s)
+            {
+                if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9'))
+                {
+                    sb.Append(ch);
+                    prevDash = false;
+                }
+                else if (!prevDash && sb.Length > 0)
+                {
+                    sb.Append('-');
+                    prevDash = true;
+                }
+            }
+            string res = sb.ToString().Trim('-');
+            return string.IsNullOrEmpty(res) ? "item" : res;
+        }
+
+        public static string GetSemesterSlug(VaultData v, SemesterItem sem)
+        {
+            if (sem == null) return "";
+            string baseSlug = (string.Equals(sem.term, "Unknown", StringComparison.OrdinalIgnoreCase) || sem.year <= 0)
+                ? "unknown"
+                : Slugify(sem.term + "-" + sem.year);
+            int dupes = v.semesters.Count(s =>
+            {
+                string b = (string.Equals(s.term, "Unknown", StringComparison.OrdinalIgnoreCase) || s.year <= 0)
+                    ? "unknown"
+                    : Slugify(s.term + "-" + s.year);
+                return b == baseSlug;
+            });
+            if (dupes > 1 && !string.IsNullOrEmpty(sem.id))
+            {
+                string tail = sem.id.Length > 6 ? sem.id.Substring(sem.id.Length - 6) : sem.id;
+                return baseSlug + "--" + tail.ToLowerInvariant();
+            }
+            return baseSlug;
+        }
+
+        public static string GetCourseSlug(VaultData v, CourseItem crs)
+        {
+            if (crs == null) return "";
+            string baseSlug = Slugify(string.IsNullOrEmpty(crs.code) ? crs.title : crs.code);
+            int dupes = v.courses.Count(c =>
+                c.semesterId == crs.semesterId &&
+                Slugify(string.IsNullOrEmpty(c.code) ? c.title : c.code) == baseSlug);
+            if (dupes > 1 && !string.IsNullOrEmpty(crs.id))
+            {
+                string tail = crs.id.Length > 6 ? crs.id.Substring(crs.id.Length - 6) : crs.id;
+                return baseSlug + "--" + tail.ToLowerInvariant();
+            }
+            return baseSlug;
+        }
+
+        public static string GetSemesterUrl(VaultData v, SemesterItem sem)
+        {
+            return GitSyncManager.LiveSiteUrl + "#/semester/" + GetSemesterSlug(v, sem);
+        }
+
+        public static string GetCourseUrl(VaultData v, CourseItem crs)
+        {
+            var sem = v.semesters.FirstOrDefault(s => s.id == crs.semesterId);
+            return GitSyncManager.LiveSiteUrl + "#/semester/" + GetSemesterSlug(v, sem) + "/" + GetCourseSlug(v, crs);
+        }
+
+        public static string GetFileUrl(VaultData v, FileItem file)
+        {
+            var sem = v.semesters.FirstOrDefault(s => s.id == file.semesterId);
+            var crs = v.courses.FirstOrDefault(c => c.id == file.courseId);
+            return GitSyncManager.LiveSiteUrl + "#/semester/" + GetSemesterSlug(v, sem) + "/" + GetCourseSlug(v, crs) + "/" + Uri.EscapeDataString(file.id);
+        }
+
         public static int TermOrder(string term)
         {
             if (term == "Fall") return 3;
@@ -1744,6 +1820,12 @@ namespace EWUVaultApp
                 SemesterItem capturedSem = semObj;
                 var editSem = MakeRoundedButton("Edit Semester", _pal.BgCard, _pal.TextSecondary, _pal.BorderStrong, () => ShowSemesterDialog(capturedSem), 11, 31);
                 editSem.Margin = new Thickness(0, 0, 7, 0);
+                var copySemBtn = MakeRoundedButton("Copy Link", _pal.BgInput, _pal.AccentBlue, _pal.BorderStrong, () =>
+                {
+                    CopyToClipboard(VaultConstants.GetSemesterUrl(v, capturedSem), VaultConstants.FormatSemester(capturedSem) + " link copied!");
+                }, 11, 31);
+                copySemBtn.Margin = new Thickness(0, 0, 7, 0);
+                hr.Children.Add(copySemBtn);
                 hr.Children.Add(editSem);
                 var delSem = MakeRoundedButton("Delete Semester", _pal.DangerBg, _pal.Danger, _pal.DangerBorder, () =>
                 {
@@ -1806,6 +1888,9 @@ namespace EWUVaultApp
                 fg.Children.Add(new TextBlock { Text = cFiles.Count + " files · " + VaultConstants.FormatBytes(bytes), FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = _pal.TextSecondary, VerticalAlignment = VerticalAlignment.Center });
 
                 var miniActs = new StackPanel { Orientation = Orientation.Horizontal };
+                var lBtn = MakeRoundedButton("Link", _pal.BgInput, _pal.AccentBlue, _pal.Border, () => CopyToClipboard(VaultConstants.GetCourseUrl(v, cc), cc.code + " link copied!"), 7, 25);
+                lBtn.Margin = new Thickness(0, 0, 4, 0);
+                miniActs.Children.Add(lBtn);
                 var uBtn = MakeRoundedButton("+ File", accentBg, accent, null, () => ShowUploadDialog(cc.semesterId, cc.id, null), 8, 25);
                 uBtn.Margin = new Thickness(0, 0, 4, 0);
                 miniActs.Children.Add(uBtn);
@@ -1975,6 +2060,8 @@ namespace EWUVaultApp
             {
                 CourseItem cc = crs;
                 var tr = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom };
+                var lcBtn = MakeRoundedButton("Copy Link", _pal.BgInput, _pal.AccentBlue, _pal.BorderStrong, () => CopyToClipboard(VaultConstants.GetCourseUrl(v, cc), cc.code + " link copied!"), 12, 34);
+                lcBtn.Margin = new Thickness(0, 0, 7, 0); tr.Children.Add(lcBtn);
                 var uBtn = MakeRoundedButton("+ Upload Files", _pal.AccentPrimary, _pal.AccentPrimaryText, null, () => ShowUploadDialog(cc.semesterId, cc.id, null), 14, 34);
                 uBtn.Margin = new Thickness(0, 0, 7, 0); tr.Children.Add(uBtn);
                 var eBtn = MakeRoundedButton("Edit Course", _pal.BgInput, _pal.TextPrimary, _pal.BorderStrong, () => ShowCourseDialog(cc, cc.semesterId), 12, 34);
@@ -2070,6 +2157,8 @@ namespace EWUVaultApp
                     Grid.SetColumn(sz, 2); rg.Children.Add(sz);
 
                     var acts = new StackPanel { Orientation = Orientation.Horizontal };
+                    var lfBtn = MakeRoundedButton("Link", _pal.BgCard, _pal.AccentBlue, _pal.Border, () => CopyToClipboard(VaultConstants.GetFileUrl(v, cf), "Resource link copied!"), 8, 27);
+                    lfBtn.Margin = new Thickness(0, 0, 4, 0); acts.Children.Add(lfBtn);
                     var pBtn = MakeRoundedButton(f.pinned ? "★" : "☆", f.pinned ? _pal.BgPillPeach : _pal.BgCard, f.pinned ? _pal.AccentPeachText : _pal.TextMuted, f.pinned ? _pal.BorderPeach : _pal.Border, () => _store.UpdateFile(cf.id, null, null, null, null, null, null, !cf.pinned), 8, 27);
                     pBtn.Margin = new Thickness(0, 0, 4, 0); acts.Children.Add(pBtn);
                     var oBtn = MakeRoundedButton("Open", _pal.BgCard, _pal.TextPrimary, _pal.Border, () => OpenFileNative(cf), 9, 27);
@@ -2110,6 +2199,23 @@ namespace EWUVaultApp
         }
 
         // Native actions
+        private void CopyToClipboard(string url, string msg)
+        {
+            try
+            {
+                Clipboard.SetText(url);
+                if (_statusLabel != null)
+                {
+                    _statusLabel.Text = msg;
+                    _statusLabel.ToolTip = url;
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Copy failed: " + ex.Message, "EWU Vault");
+            }
+        }
+
         private void OpenFileNative(FileItem f)
         {
             string full = _store.GetFullFilePath(f);
